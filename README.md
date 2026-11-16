@@ -32,36 +32,5 @@ entretien-garanti/
 ├── .env.example                  # Modèle de configuration des variables
 ├── .gitignore                    # Fichiers exclus du contrôle de version
 └── README.md                     # Documentation du projet
-```
 
----
 
-## 🚀 Démarrage Rapide
-
-### Option 1 : Avec Docker Compose (Recommandé)
-```bash
-# Lancer les conteneurs backend et base de données
-docker compose up --build
-```
-L'API sera accessible sur [http://localhost:8000](http://localhost:8000) et la documentation interactive sur [http://localhost:8000/docs](http://localhost:8000/docs).
-
-### Option 2 : En Local avec Python
-1. **Créer un environnement virtuel** :
-   ```bash
-   python -m venv venv
-   # Windows :
-   venv\Scripts\activate
-   # Linux/macOS :
-   source venv/bin/activate
-   ```
-2. **Installer les dépendances** :
-   ```bash
-   pip install -r backend/requirements.txt
-   ```
-3. **Configurer les variables d'environnement** :
-   Copiez `.env.example` en `.env` et ajustez vos clés API.
-4. **Lancer le serveur FastAPI** :
-   ```bash
-   cd backend
-   uvicorn app.main:app --reload
-   ```
