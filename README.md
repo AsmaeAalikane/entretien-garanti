@@ -28,7 +28,7 @@ entretien-garanti/
 ├── frontend/                     # Interface utilisateur (React / Vue / Streamlit)
 │
 ├── docker-compose.yml            # Orchestration des conteneurs (Backend, DB, etc.)
-├── .env                          # Variables d'environnement locales (ignoré par Git)
+├
 ├── .env.example                  # Modèle de configuration des variables
 ├── .gitignore                    # Fichiers exclus du contrôle de version
 └── README.md                     # Documentation du projet
