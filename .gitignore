@@ -48,3 +48,5 @@ storage/
 
 # Logs
 *.log
+
+data/cvs/
