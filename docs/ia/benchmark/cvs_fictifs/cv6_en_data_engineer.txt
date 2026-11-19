@@ -1,0 +1,41 @@
+Jordan Testwell
+Senior Data Engineer
+Leeds, United Kingdom | jordan.testwell@example.com | 07700 900123
+github.com/jordan-testwell-demo
+
+PROFILE
+Data engineer with experience in building batch and streaming pipelines for retail and logistics.
+
+SKILLS
+Languages: Python, SQL, Java
+Tools: Apache Airflow, dbt, Snowflake, Docker, Terraform
+Soft skills: Mentoring, Stakeholder communication
+Currently learning Rust in my spare time.
+
+EXPERIENCE
+Senior Data Engineer - Quintarel Systems, Leeds
+Permanent, April 2022 - present
+- Designed the streaming ingestion layer for warehouse sensor data
+- Mentored three junior engineers
+- Cut nightly pipeline runtime from 6 hours to 90 minutes
+Technologies: Python, Apache Airflow, Snowflake
+
+Data Engineer - Vossmere Retail, Manchester
+Fixed-term contract, 09/2019 - 03/2022
+- Built dbt models for the sales reporting layer
+- Migrated legacy SQL jobs to Airflow
+
+Junior Developer - Talvern Health, York
+Internship, Summer 2018
+- Maintained internal Java tools for appointment scheduling
+
+EDUCATION
+MSc Data Science - Westhollow University, Leeds, 2018 - 2019, Distinction
+BSc Computer Science - Westhollow University, 2015 - 2018
+
+CERTIFICATIONS
+Cloud Data Practitioner - Fictional Cloud Academy, 2021
+
+LANGUAGES
+English: native
+Spanish: conversational

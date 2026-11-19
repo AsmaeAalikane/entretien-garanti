@@ -1,0 +1,42 @@
+Salma Ennaji
+Étudiante en Master Data Analytics & IA
+salma.ennaji@exemple.com | +212 600 000 101 | Casablanca, Maroc
+github.com/salma-ennaji-demo
+
+PROFIL
+Étudiante en deuxième année de master, passionnée par l'analyse de données et la visualisation.
+
+COMPÉTENCES
+Techniques : Python, SQL, Machine Learning, Statistiques
+Outils : Pandas, Scikit-learn, Power BI, Git, Docker
+Savoir-être : Travail en équipe, Rigueur
+
+EXPÉRIENCE
+Stagiaire Data Analyst - Tramelis Logistique, Casablanca
+Stage | 07/2025 - 09/2025
+- Nettoyage et préparation des données de livraison
+- Création de tableaux de bord de suivi sous Power BI
+- Réduction de 25 % du temps de préparation du reporting hebdomadaire
+Technologies : Python, Pandas, Power BI
+
+FORMATION
+Master Data Analytics & Intelligence Artificielle
+Université Belmonde, Casablanca | 09/2025 - en cours
+
+Licence Sciences Mathématiques et Informatique
+Faculté des Sciences Orvalis, Rabat | 09/2022 - 06/2025 | Mention Bien
+
+PROJETS
+Prévision de la demande (03/2025) : modèle de prévision des ventes mensuelles d'une boutique fictive. Python, Scikit-learn.
+
+CERTIFICATIONS
+Fondamentaux SQL - Académie Numérika - 02/2025
+
+LANGUES
+Arabe : langue maternelle
+Français : C1
+Anglais : B2
+
+CENTRES D'INTÉRÊT
+Photographie, Randonnée
+Permis B

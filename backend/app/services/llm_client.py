@@ -1,0 +1,529 @@
+"""Client LLM unique du projet « Entretien Garanti » (interrupteur de fournisseur).
+
+À quoi sert ce module : c'est la seule porte d'entrée vers un modèle de langage.
+Les autres modules appellent toujours ``generer_json()`` et reçoivent toujours
+un objet Pydantic validé, quel que soit le fournisseur choisi.
+
+Fournisseur choisi par la variable d'environnement ``LLM_PROVIDER`` :
+- ``ollama`` (par défaut) : modèle local, privé, lent sur CPU ;
+- ``gemini`` : API Gemini (niveau gratuit), rapide, NON privé :
+  réservé aux CV fictifs, et refusé si ``APP_ENV`` n'est pas ``dev`` ou ``demo`` ;
+- ``test`` : aucun modèle, renvoie un JSON fixe et valide, sans réseau.
+
+Règles de sécurité appliquées ici :
+- la configuration est lue uniquement avec ``os.environ`` (ce module ne lit
+  jamais le fichier ``.env`` : c'est l'application qui le charge) ;
+- la clé Gemini est envoyée dans un en-tête HTTP, jamais dans l'URL ;
+- les journaux ne contiennent jamais le texte d'un CV, une donnée personnelle
+  ou une clé : seulement fournisseur, modèle, durée, tokens, tentatives ;
+- rien ne s'exécute à l'import du module.
+
+Comportements utiles :
+- au premier appel du processus, le mode actif est annoncé dans le journal
+  (« mode actif : ollama (valeur par défaut) » si LLM_PROVIDER n'est pas défini) ;
+- Gemini : après une erreur HTTP 503 (service surchargé), 2 réessais
+  automatiques au plus, avec des pauses croissantes ; jamais pour une autre erreur.
+
+Documentation : docs/ia/llm-client.md
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import socket
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional, Type, TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+journal = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+
+DOSSIER_PROMPTS = Path(__file__).resolve().parent / "prompts"
+DOSSIER_FIXTURES = Path(__file__).resolve().parent / "llm_fixtures"
+
+# Réponses fixes du mode « test » : nom du modèle Pydantic -> fichier JSON fictif.
+FIXTURES_TEST = {"ProfilCV": "profil_cv_test.json"}
+
+FOURNISSEURS = ("ollama", "gemini", "test")
+ENVIRONNEMENTS_GEMINI = ("dev", "demo")
+
+# Valeurs par défaut (voir docs/ia/llm-client.md).
+DEFAUTS = {
+    "LLM_PROVIDER": "ollama",
+    "LLM_MODELE": "qwen3.5:4b",
+    "OLLAMA_HOST_URL": "http://localhost:11434",
+    "LLM_TEMPERATURE": "0",
+    # 8192 : prompt d'extraction ~2 200 tokens + CV + réponse ~1 000 tokens
+    # (mesuré au benchmark), avec une marge pour un CV plus long.
+    "LLM_NUM_CTX": "8192",
+    "LLM_TIMEOUT_S": "600",
+    "GEMINI_MODELE": "gemini-3.5-flash-lite",
+    "APP_ENV": "prod",
+}
+
+URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent"
+
+# Réessais automatiques de Gemini, seulement pour l'erreur HTTP 503 (service
+# surchargé, fréquente pendant les tests) : 2 réessais, pauses croissantes.
+PAUSES_REESSAI_503_S = (2, 5)
+
+# Le mode actif est annoncé une seule fois par processus (premier appel).
+_mode_annonce = False
+
+# Placeholders acceptés dans les instructions (le texte y est inséré).
+PLACEHOLDERS = ("{{TEXTE_CV}}", "{{TEXTE}}")
+
+
+# --------------------------------------------------------------------------
+# Erreurs
+# --------------------------------------------------------------------------
+
+class ErreurLLM(Exception):
+    """Erreur de base du client LLM. Le message est en français et sans secret."""
+
+
+class ErreurConfiguration(ErreurLLM):
+    """Variable d'environnement absente ou invalide."""
+
+
+class ErreurModeInterdit(ErreurLLM):
+    """Le mode demandé est interdit dans cet environnement (garde-fou Gemini)."""
+
+
+class ErreurDelai(ErreurLLM):
+    """Le modèle n'a pas répondu dans le délai maximal."""
+
+
+class ErreurFournisseur(ErreurLLM):
+    """Le fournisseur est injoignable ou a renvoyé une erreur HTTP.
+
+    ``code_http`` vaut le code HTTP (ex. 503) quand il y en a un, sinon ``None``.
+    """
+
+    def __init__(self, message: str, code_http: Optional[int] = None):
+        super().__init__(message)
+        self.code_http = code_http
+
+
+class ErreurSortieInvalide(ErreurLLM):
+    """La réponse du modèle reste invalide après une nouvelle tentative."""
+
+
+# --------------------------------------------------------------------------
+# Résultat
+# --------------------------------------------------------------------------
+
+@dataclass
+class ResultatLLM:
+    """Objet validé et informations de mesure (aucune donnée personnelle)."""
+
+    objet: BaseModel
+    fournisseur: str
+    modele: str
+    duree_s: float
+    tentatives: int
+    tokens_prompt: Optional[int] = None
+    tokens_generes: Optional[int] = None
+
+
+@dataclass
+class _Reponse:
+    """Réponse brute d'un appel (usage interne)."""
+
+    texte: str
+    tokens_prompt: Optional[int] = None
+    tokens_generes: Optional[int] = None
+
+
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
+
+def _env(nom: str) -> str:
+    """Valeur d'une variable d'environnement, ou sa valeur par défaut."""
+    valeur = os.environ.get(nom, "").strip()
+    return valeur if valeur else DEFAUTS.get(nom, "")
+
+
+def _env_nombre(nom: str, type_: type) -> Any:
+    """Variable numérique, avec un message clair si la valeur est invalide."""
+    brut = _env(nom)
+    try:
+        return type_(brut)
+    except ValueError:
+        raise ErreurConfiguration(
+            f"La variable {nom} doit être un nombre (valeur actuelle invalide)."
+        ) from None
+
+
+def fournisseur_actif() -> str:
+    """Nom du mode actif : 'ollama', 'gemini' ou 'test'. Ne contient aucun secret.
+
+    Utile par exemple pour afficher un bandeau « Mode démo : données fictives ».
+    """
+    fournisseur = _env("LLM_PROVIDER").lower()
+    if fournisseur not in FOURNISSEURS:
+        raise ErreurConfiguration(
+            f"LLM_PROVIDER='{fournisseur}' est inconnu. "
+            f"Valeurs possibles : {', '.join(FOURNISSEURS)}."
+        )
+    return fournisseur
+
+
+def _verifier_garde_fou_gemini() -> None:
+    """Gemini est refusé hors des environnements dev et demo."""
+    app_env = _env("APP_ENV").lower()
+    if app_env not in ENVIRONNEMENTS_GEMINI:
+        raise ErreurModeInterdit(
+            f"Le mode gemini est interdit quand APP_ENV='{app_env}'. "
+            "Gemini (niveau gratuit) est réservé aux données fictives : "
+            "mettre APP_ENV=dev ou APP_ENV=demo, et n'utiliser que des CV fictifs."
+        )
+
+
+# --------------------------------------------------------------------------
+# Prompts
+# --------------------------------------------------------------------------
+
+def charger_prompt(nom: str) -> str:
+    """Lit un fichier de prompts/ (ex. 'cv_extraction_v1.txt' ou 'cv_extraction_v1').
+
+    Seul un nom de fichier simple est accepté (pas de chemin).
+    """
+    if not nom or "/" in nom or "\\" in nom or ".." in nom:
+        raise ErreurConfiguration("Nom de prompt invalide : donner seulement un nom de fichier.")
+    if not nom.endswith(".txt"):
+        nom += ".txt"
+    chemin = DOSSIER_PROMPTS / nom
+    if not chemin.is_file():
+        raise ErreurConfiguration(f"Prompt introuvable : {nom} (dossier services/prompts/).")
+    return chemin.read_text(encoding="utf-8")
+
+
+def _construire_prompt(instructions: str, texte: str) -> str:
+    """Insère le texte à la place du placeholder, ou à la fin s'il n'y en a pas."""
+    for marque in PLACEHOLDERS:
+        if marque in instructions:
+            return instructions.replace(marque, texte)
+    return f"{instructions}\n\n{texte}"
+
+
+# --------------------------------------------------------------------------
+# HTTP (bibliothèque standard uniquement)
+# --------------------------------------------------------------------------
+
+def _post_json(url: str, corps: dict, entetes: dict, delai_s: float, nom: str) -> dict:
+    """POST JSON avec délai maximal. Les messages d'erreur ne contiennent aucun secret."""
+    requete = urllib.request.Request(
+        url,
+        data=json.dumps(corps).encode("utf-8"),
+        headers={"Content-Type": "application/json", **entetes},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=delai_s) as reponse:
+            return json.loads(reponse.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise ErreurFournisseur(
+            f"{nom} a renvoyé une erreur HTTP {exc.code}{_detail_erreur(exc)}.",
+            code_http=exc.code,
+        ) from None
+    except (TimeoutError, socket.timeout):
+        raise ErreurDelai(f"{nom} n'a pas répondu en {delai_s:.0f} s (LLM_TIMEOUT_S).") from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            raise ErreurDelai(f"{nom} n'a pas répondu en {delai_s:.0f} s (LLM_TIMEOUT_S).") from None
+        raise ErreurFournisseur(f"{nom} est injoignable. Vérifier qu'il est lancé et joignable.") from None
+    except json.JSONDecodeError:
+        raise ErreurFournisseur(f"{nom} a renvoyé une réponse qui n'est pas du JSON.") from None
+
+
+def _detail_erreur(exc: urllib.error.HTTPError) -> str:
+    """Court détail lisible (statut de l'API), sans recopier la requête."""
+    try:
+        corps = json.loads(exc.read().decode("utf-8"))
+    except Exception:  # corps illisible : pas de détail
+        return ""
+    erreur = corps.get("error")
+    if isinstance(erreur, dict):  # format Gemini : {"error": {"status": ...}}
+        statut = erreur.get("status")
+        return f" ({statut})" if statut else ""
+    if isinstance(erreur, str):  # format Ollama : {"error": "message"}
+        return f" ({erreur[:150]})"
+    return ""
+
+
+# --------------------------------------------------------------------------
+# Mode Ollama
+# --------------------------------------------------------------------------
+
+_capacites_ollama: dict[str, bool] = {}
+
+
+def _ollama_supporte_reflexion(hote: str, modele: str, delai_s: float) -> bool:
+    """Vrai si le modèle a le mode réflexion (lu une fois avec /api/show)."""
+    if modele not in _capacites_ollama:
+        info = _post_json(f"{hote}/api/show", {"model": modele}, {}, min(delai_s, 60), "Ollama")
+        _capacites_ollama[modele] = "thinking" in (info.get("capabilities") or [])
+    return _capacites_ollama[modele]
+
+
+def _appel_ollama(messages: list[dict], schema: dict, modele: str, delai_s: float) -> _Reponse:
+    hote = _env("OLLAMA_HOST_URL").rstrip("/")
+    corps = {
+        "model": modele,
+        "messages": messages,
+        "stream": False,
+        "format": schema,
+        "options": {
+            "temperature": _env_nombre("LLM_TEMPERATURE", float),
+            "num_ctx": _env_nombre("LLM_NUM_CTX", int),
+        },
+        "keep_alive": "10m",
+    }
+    # think=false seulement si le modèle a ce mode (sinon Ollama peut refuser).
+    if _ollama_supporte_reflexion(hote, modele, delai_s):
+        corps["think"] = False
+    rep = _post_json(f"{hote}/api/chat", corps, {}, delai_s, "Ollama")
+    return _Reponse(
+        texte=(rep.get("message") or {}).get("content", ""),
+        tokens_prompt=rep.get("prompt_eval_count"),
+        tokens_generes=rep.get("eval_count"),
+    )
+
+
+# --------------------------------------------------------------------------
+# Mode Gemini
+# --------------------------------------------------------------------------
+
+# Mots-clés retirés du schéma pour Gemini (non pris en charge ou inutiles).
+_CLES_RETIREES_GEMINI = {"pattern", "default", "examples", "title", "$defs"}
+
+
+def schema_pour_gemini(schema: dict) -> dict:
+    """Adapte un schéma Pydantic aux limites documentées de Gemini.
+
+    - les ``$ref`` sont remplacés par leur définition (pas de récursion ici) ;
+    - ``anyOf [X, null]`` devient ``X`` avec ``type: [type, "null"]`` ;
+    - ``pattern``, ``default``, ``examples``, ``title`` sont retirés ;
+    - toutes les propriétés deviennent obligatoires (``required``) : sans cela,
+      Gemini omet la plupart des champs (constaté au test). Comme elles
+      acceptent ``null`` ou ``[]``, rien n'oblige le modèle à inventer.
+    Les règles retirées (ex. format des dates) restent contrôlées par Pydantic.
+    """
+    definitions = schema.get("$defs", {})
+
+    def adapter(noeud: Any) -> Any:
+        if isinstance(noeud, list):
+            return [adapter(x) for x in noeud]
+        if not isinstance(noeud, dict):
+            return noeud
+        if "$ref" in noeud:
+            nom = noeud["$ref"].split("/")[-1]
+            return adapter(copy.deepcopy(definitions[nom]))
+        if "anyOf" in noeud:
+            options = [o for o in noeud["anyOf"] if o.get("type") != "null"]
+            accepte_null = len(options) < len(noeud["anyOf"])
+            if len(options) == 1:
+                fusion = adapter(options[0])
+                if accepte_null:
+                    type_ = fusion.get("type")
+                    if isinstance(type_, str):
+                        fusion["type"] = [type_, "null"]
+                    if "enum" in fusion and None not in fusion["enum"]:
+                        fusion["enum"] = fusion["enum"] + [None]
+                if noeud.get("description") and "description" not in fusion:
+                    fusion["description"] = noeud["description"]
+                return fusion
+        resultat = {
+            cle: adapter(val)
+            for cle, val in noeud.items()
+            if cle not in _CLES_RETIREES_GEMINI
+        }
+        if isinstance(resultat.get("properties"), dict):
+            resultat["required"] = list(resultat["properties"])
+        return resultat
+
+    return adapter(schema)
+
+
+def _post_gemini_avec_reessais(url: str, corps: dict, cle: str, delai_s: float, modele: str) -> dict:
+    """Appel Gemini, réessayé seulement après une erreur HTTP 503 (service surchargé).
+
+    Au plus 2 réessais, après des pauses croissantes (PAUSES_REESSAI_503_S).
+    Toute autre erreur (400, 401, 429, délai…) est renvoyée tout de suite.
+    """
+    for numero, pause in enumerate((*PAUSES_REESSAI_503_S, None), start=1):
+        try:
+            return _post_json(url, corps, {"x-goog-api-key": cle}, delai_s, "Gemini")
+        except ErreurFournisseur as exc:
+            if exc.code_http != 503 or pause is None:
+                raise
+            journal.warning(
+                "LLM gemini/%s : erreur 503 (service surchargé), réessai %s/%s dans %s s",
+                modele, numero, len(PAUSES_REESSAI_503_S), pause,
+            )
+            time.sleep(pause)
+    raise ErreurFournisseur("Gemini : aucun appel effectué.")  # liste de pauses vide
+
+
+def _appel_gemini(messages: list[dict], schema: dict, modele: str, delai_s: float) -> _Reponse:
+    cle = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not cle:
+        raise ErreurConfiguration(
+            "Mode gemini : la variable GEMINI_API_KEY est absente ou vide. "
+            "L'ajouter dans son propre fichier .env (jamais dans le dépôt)."
+        )
+    # Rôles Gemini : "user" et "model".
+    contenus = [
+        {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+        for m in messages
+    ]
+    corps = {
+        "contents": contenus,
+        "generationConfig": {
+            "temperature": _env_nombre("LLM_TEMPERATURE", float),
+            "responseFormat": {
+                "text": {"mimeType": "APPLICATION_JSON", "schema": schema_pour_gemini(schema)}
+            },
+            # « minimal » : niveau de réflexion le plus bas proposé pour les modèles Flash-Lite.
+            "thinkingConfig": {"thinkingLevel": "minimal"},
+        },
+    }
+    rep = _post_gemini_avec_reessais(URL_GEMINI.format(modele=modele), corps, cle, delai_s, modele)
+    try:
+        parties = rep["candidates"][0]["content"]["parts"]
+        texte = "".join(p.get("text", "") for p in parties if not p.get("thought"))
+    except (KeyError, IndexError, TypeError):
+        raison = (rep.get("candidates") or [{}])[0].get("finishReason", "inconnue")
+        raise ErreurFournisseur(f"Gemini n'a renvoyé aucun texte (raison : {raison}).") from None
+    usage = rep.get("usageMetadata") or {}
+    return _Reponse(
+        texte=texte,
+        tokens_prompt=usage.get("promptTokenCount"),
+        tokens_generes=usage.get("candidatesTokenCount"),
+    )
+
+
+# --------------------------------------------------------------------------
+# Mode test
+# --------------------------------------------------------------------------
+
+def _reponse_test(modele_pydantic: Type[BaseModel]) -> _Reponse:
+    """JSON fixe et fictif, sans réseau."""
+    fichier = FIXTURES_TEST.get(modele_pydantic.__name__)
+    if fichier:
+        return _Reponse(texte=(DOSSIER_FIXTURES / fichier).read_text(encoding="utf-8"))
+    try:  # modèle dont tous les champs sont optionnels : objet vide valide
+        return _Reponse(texte=modele_pydantic().model_dump_json())
+    except ValidationError:
+        raise ErreurConfiguration(
+            f"Mode test : aucune réponse fixe prévue pour {modele_pydantic.__name__} "
+            "(ajouter un fichier dans services/llm_fixtures/)."
+        ) from None
+
+
+# --------------------------------------------------------------------------
+# Fonction principale
+# --------------------------------------------------------------------------
+
+def _annoncer_mode(fournisseur: str) -> None:
+    """Écrit « mode actif : … » une seule fois par processus (aucun secret, aucun CV).
+
+    Si LLM_PROVIDER n'est pas défini, le message est un avertissement
+    (« valeur par défaut ») : il s'affiche même sans configuration des journaux.
+    """
+    global _mode_annonce
+    if _mode_annonce:
+        return
+    _mode_annonce = True
+    if os.environ.get("LLM_PROVIDER", "").strip():
+        journal.info("LLM : mode actif : %s", fournisseur)
+    else:
+        journal.warning("LLM : mode actif : %s (valeur par défaut)", fournisseur)
+
+
+def generer_json(instructions: str, texte: str, modele_pydantic: Type[T]) -> ResultatLLM:
+    """Envoie instructions + texte au fournisseur actif et renvoie un objet validé.
+
+    - ``instructions`` : le prompt (ex. ``charger_prompt("cv_extraction_v1")``) ;
+      le texte remplace ``{{TEXTE_CV}}`` ou ``{{TEXTE}}``, sinon il est ajouté à la fin ;
+    - ``texte`` : le texte à traiter (ex. texte du CV, jamais journalisé) ;
+    - ``modele_pydantic`` : la classe attendue (ex. ``ProfilCV``).
+
+    Si la réponse est invalide, une seule nouvelle tentative est faite avec
+    l'erreur de validation ; ensuite ``ErreurSortieInvalide``.
+    """
+    fournisseur = fournisseur_actif()
+    _annoncer_mode(fournisseur)
+    debut = time.perf_counter()
+
+    if fournisseur == "test":
+        rep = _reponse_test(modele_pydantic)
+        objet = modele_pydantic.model_validate_json(rep.texte)
+        return _terminer(objet, fournisseur, "fixture", debut, 1, rep)
+
+    if fournisseur == "gemini":
+        _verifier_garde_fou_gemini()
+        modele, appel = _env("GEMINI_MODELE"), _appel_gemini
+    else:
+        modele, appel = _env("LLM_MODELE"), _appel_ollama
+
+    delai_s = _env_nombre("LLM_TIMEOUT_S", float)
+    schema = modele_pydantic.model_json_schema()
+    # schema_version est rempli par le code, jamais par le modèle (règle 10).
+    schema.get("properties", {}).pop("schema_version", None)
+    messages = [{"role": "user", "content": _construire_prompt(instructions, texte)}]
+
+    tokens_prompt, tokens_generes = 0, 0
+    for tentative in (1, 2):
+        rep = appel(messages, schema, modele, delai_s)
+        tokens_prompt += rep.tokens_prompt or 0
+        tokens_generes += rep.tokens_generes or 0
+        try:
+            objet = modele_pydantic.model_validate_json(rep.texte)
+        except ValidationError as exc:
+            if tentative == 2:
+                journal.warning("LLM %s/%s : sortie invalide après 2 tentatives", fournisseur, modele)
+                raise ErreurSortieInvalide(
+                    f"La réponse de {fournisseur} reste invalide après 2 tentatives "
+                    f"({exc.error_count()} erreur(s) de validation)."
+                ) from None
+            # Nouvelle tentative : on renvoie l'erreur (sans valeurs du CV) au modèle.
+            erreurs = "; ".join(
+                f"{'.'.join(str(p) for p in e['loc'])} : {e['msg']}" for e in exc.errors()[:5]
+            )
+            messages = messages + [
+                {"role": "assistant", "content": rep.texte},
+                {"role": "user", "content": (
+                    f"Ta réponse n'est pas valide : {erreurs}. "
+                    "Corrige-la. Réponds uniquement par le JSON."
+                )},
+            ]
+            continue
+        rep_totale = _Reponse("", tokens_prompt or None, tokens_generes or None)
+        return _terminer(objet, fournisseur, modele, debut, tentative, rep_totale)
+    # La boucle renvoie un résultat ou lève une erreur : aucune autre sortie possible.
+
+
+def _terminer(objet: BaseModel, fournisseur: str, modele: str, debut: float,
+              tentatives: int, rep: _Reponse) -> ResultatLLM:
+    """Construit le résultat et écrit un journal sans aucune donnée personnelle."""
+    duree = time.perf_counter() - debut
+    journal.info(
+        "LLM %s/%s : %.1f s, %s tentative(s), tokens prompt=%s, générés=%s",
+        fournisseur, modele, duree, tentatives, rep.tokens_prompt, rep.tokens_generes,
+    )
+    return ResultatLLM(
+        objet=objet, fournisseur=fournisseur, modele=modele, duree_s=round(duree, 2),
+        tentatives=tentatives, tokens_prompt=rep.tokens_prompt, tokens_generes=rep.tokens_generes,
+    )

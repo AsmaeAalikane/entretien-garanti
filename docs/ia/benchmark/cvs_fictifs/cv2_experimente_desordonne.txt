@@ -1,0 +1,20 @@
+OMAR TAZILT    INGÉNIEUR DATA SENIOR    omar.tazilt@exemple.com
+Tél. 06 00 00 02 02          Marrakech
+né le 14/02/1988 - nationalité marocaine - marié, 2 enfants
+EXPÉRIENCES PROFESSIONNELLES                    COMPÉTENCES
+Quorvane Banque — Lead Data Engineer           Spark, Python, Scala, SQL
+CDI · 03/2021 → aujourd'hui · Casablanca        Airflow  Kafka  Docker  Kubernetes
+* Conception de la plateforme de données
+de l'équipe risques * Encadrement de 4
+ingénieurs * Migration de 120 traitements batch vers Airflow
+                                                LANGUES  Arabe (natif) - Français (bilingue) -
+Vendrix Retail - Data Engineer                  Anglais professionnel
+CDI | janv. 2017 - févr. 2021 | Rabat
+* Mise en place des flux d'ingestion des ventes * Optimisation des requêtes SQL
+(temps divisé par 3)
+Zelvoria Conseil — Consultant BI (freelance) 2015-2016
+Missions de reporting pour des clients de la distribution ; outils : Tableau, Excel
+FORMATION
+Diplôme d'ingénieur d'État en Informatique — École Supérieure Orvalis (2010-2015)
+Baccalauréat Sciences Mathématiques — 2010
+CERTIF. : Spark Avancé (Lumeroc Formation, 2019)
