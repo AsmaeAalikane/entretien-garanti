@@ -1,8 +1,8 @@
 # Résultats des mesures
 
-Sert à : donner les mesures réelles de l'extraction de CV et justifier le choix du modèle. Pour : toute l'équipe, E6. Version 2.0 (synthèse), 2026-11-19.
+Sert à : donner les mesures réelles de l'extraction de CV et justifier le choix du modèle. Pour : toute l'équipe, E6. Version 2.2 (mesures v2), 2026-11-20.
 
-**Portée : 5 CV fictifs, une mesure par cas.** Un test Gemini a aussi porté sur 3 CV français et 3 CV anglais. Ce sont des tendances, pas des moyennes. Tous les chiffres ont été mesurés (métadonnées d'Ollama ou de Gemini, et chronomètre).
+**Portée : 5 CV fictifs, une mesure par cas.** Un test Gemini a aussi porté sur 3 CV français et 3 CV anglais ; le prompt v2, sur 6 CV (section 5). Ce sont des tendances, pas des moyennes. Tous les chiffres ont été mesurés (métadonnées d'Ollama ou de Gemini, et chronomètre).
 
 ## 1. Synthèse
 
@@ -30,7 +30,7 @@ Le contrôle automatique ne voit pas ces erreurs.
 ## 3. Conclusions
 
 - **Aucun modèle local ne passe tous les seuils** de [choix-llm.md](../choix-llm.md). En local, le problème est la **vitesse**, pas la qualité.
-- **Recommandé : `qwen3.5:4b`** (à confirmer par l'équipe). C'est le seul modèle local sans compétence ni e-mail inventé, et toutes ses réponses sont sans écart. Conditions : délai de 600 s, extraction en tâche de fond, prompt v2.
+- **Recommandé : `qwen3.5:4b`** (à confirmer par l'équipe). C'est le seul modèle local sans compétence ni e-mail inventé, et toutes ses réponses sont sans écart. Conditions : délai de 600 s, extraction en tâche de fond, prompt v2 avec contrôles.
 - **`llama3.2:3b` est écarté** à cause de ses inventions sur le CV piégé.
 - **Gemini** est de 12 à 59 fois plus rapide et a fait moins d'inventions sur ces CV. Mais 4 appels sur 10, puis 7 sur 12, ont reçu une erreur 503 (service surchargé). Et il reste **réservé aux CV fictifs**.
 - **Variante compacte du schéma** : sur cv1, 398,7 s au lieu de 517,2 s. Ce gain n'est pas attribuable au seul schéma, car la vitesse a aussi varié entre les deux appels. Rien ne change sur cv4. Décision d'équipe en attente.
@@ -43,7 +43,22 @@ Le contrôle automatique ne voit pas ces erreurs.
 - **Mesure faussée** : au début du passage 2, deux modèles étaient en mémoire en même temps (0,5 Go de RAM libre). Le script décharge désormais chaque modèle après usage.
 - **Un CV anglais a été retiré du dépôt** après le test français / anglais, parce qu'il correspondait à des informations d'une personne réelle. Seules ses mesures neutres sont comptées ci-dessus.
 
-## 5. Refaire les mesures
+## 5. Prompt v2 : mesures et réglage
+
+**6 CV fictifs distincts : 3 de réglage (cv4, cv5, cv2), 3 de vérification (cv1, cv3, cv6). Une mesure par cas.** `qwen3.5:4b` via `llm_client`, temperature 0, délai 600 s, sans contrôles ; contrôles appliqués ensuite hors ligne.
+
+| Version | Tokens du prompt (cv4 / cv5 / cv2) | Durée (cv4 / cv5 / cv2) | Erreurs relues à la main |
+|---|---|---|---|
+| v1 | 1 854 / 1 980 / 2 176 | 179,6 / 218,5 / 320,9 s | « B2 » inventé (cv2), corrigé par les contrôles |
+| v2 initiale | 1 037 / 1 163 / 1 359 | 153,7 / 190,4 / 267,3 s | `""` au lieu de `null`, pays inventé, titre manquant, « Bac+2 » non recopié, « natif » inventé, 2e essai sur cv4 |
+| Essai 1 (gabarit `null`) | 1 056 / 1 182 / 1 378 | 153,5 / 234,3 / 335,3 s | phrase de recherche prise comme titre, nom manquant, une date et 2 technologies perdues |
+| Essai 2 (retenu, −40 % de caractères) | 1 090 / 1 216 / 1 412 | 143,7 / 215,6 / 321,0 s | phrase de recherche en titre et « terminé » en mention : corrigés par 2 contrôles ajoutés |
+
+**Vérification (v1 → v2)** : tokens du prompt 2 216 → 1 452 (cv1), 2 084 → 1 320 (cv3), 2 157 → 1 393 (cv6) ; durée 355,3 → 276,7 s, 294,8 → 215,8 s, 317,3 → **334,5 s**. JSON valide au 1er essai partout, aucun écart avec `attendus.json`. La v2 laissait le pays à `null` alors qu'il était écrit (3/3) : un contrôle le recopie maintenant depuis la ligne de la ville (validé hors ligne). **Ce contrôle a été écrit après avoir vu cv1, cv3 et cv6 : ce n'est pas une validation indépendante.**
+
+**Bilan après contrôles, sur les 6 CV** : la v2 est au moins aussi précise que la v1 (titre, pays, niveaux, contrats, aucun `""`, rien d'inventé) et meilleure pour les technologies et les réalisations par poste (cv3, cv6). Manques connus de la v2 : permis B (cv1), Tableau et Excel chez Zelvoria (cv2), Python et SQL rangés dans « outils » (cv3), titre de cv1 (manqué aussi par la v1), technologies de deux colonnes mélangées (cv2, v1 et v2 : problème de lecture du CV, pas du prompt). La durée varie d'un appel à l'autre. **Décision : v2 et contrôles par défaut.** Non testé : ces nouveaux défauts dans un même appel avec un vrai modèle.
+
+## 6. Refaire les mesures
 
 ```
 python docs/ia/benchmark/benchmark_cv.py --modeles qwen3.5:4b --timeout 600 --sortie autre_rapport.md --cvs cv1_etudiant_fr.txt cv2_experimente_desordonne.txt cv3_anglais.txt cv4_presque_vide.txt cv5_piege.txt

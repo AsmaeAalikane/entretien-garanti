@@ -22,7 +22,9 @@ Comportements utiles :
 - au premier appel du processus, le mode actif est annoncé dans le journal
   (« mode actif : ollama (valeur par défaut) » si LLM_PROVIDER n'est pas défini) ;
 - Gemini : après une erreur HTTP 503 (service surchargé), 2 réessais
-  automatiques au plus, avec des pauses croissantes ; jamais pour une autre erreur.
+  automatiques au plus, avec des pauses croissantes ; jamais pour une autre erreur ;
+- ``generer_json(..., nom_prompt=..., controles=...)`` : choix du prompt
+  (défaut ``cv_extraction_v2``) et contrôles côté code (``controles_profil``, activés par défaut).
 
 Documentation : docs/ia/llm-client.md
 """
@@ -37,7 +39,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Type, TypeVar
 
@@ -133,6 +135,8 @@ class ResultatLLM:
     tentatives: int
     tokens_prompt: Optional[int] = None
     tokens_generes: Optional[int] = None
+    # Corrections des contrôles côté code (champ et nature, jamais de valeur du CV).
+    corrections: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -452,13 +456,18 @@ def _annoncer_mode(fournisseur: str) -> None:
         journal.warning("LLM : mode actif : %s (valeur par défaut)", fournisseur)
 
 
-def generer_json(instructions: str, texte: str, modele_pydantic: Type[T]) -> ResultatLLM:
+def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[T], *,
+                 nom_prompt: str = "cv_extraction_v2", controles: bool = True) -> ResultatLLM:
     """Envoie instructions + texte au fournisseur actif et renvoie un objet validé.
 
-    - ``instructions`` : le prompt (ex. ``charger_prompt("cv_extraction_v1")``) ;
+    - ``instructions`` : le prompt ; si ``None``, il est lu dans ``prompts/<nom_prompt>.txt`` ;
       le texte remplace ``{{TEXTE_CV}}`` ou ``{{TEXTE}}``, sinon il est ajouté à la fin ;
     - ``texte`` : le texte à traiter (ex. texte du CV, jamais journalisé) ;
-    - ``modele_pydantic`` : la classe attendue (ex. ``ProfilCV``).
+    - ``modele_pydantic`` : la classe attendue (ex. ``ProfilCV``) ;
+    - ``nom_prompt`` : prompt utilisé si ``instructions`` vaut ``None``
+      (défaut ``cv_extraction_v2`` ; ``cv_extraction_v1`` reste disponible) ;
+    - ``controles`` (défaut vrai) : appliqués seulement si la sortie est un ``ProfilCV``,
+      jamais en mode ``test`` ; ``controles=False`` pour les désactiver.
 
     Si la réponse est invalide, une seule nouvelle tentative est faite avec
     l'erreur de validation ; ensuite ``ErreurSortieInvalide``.
@@ -466,6 +475,8 @@ def generer_json(instructions: str, texte: str, modele_pydantic: Type[T]) -> Res
     fournisseur = fournisseur_actif()
     _annoncer_mode(fournisseur)
     debut = time.perf_counter()
+    if instructions is None:
+        instructions = charger_prompt(nom_prompt)
 
     if fournisseur == "test":
         rep = _reponse_test(modele_pydantic)
@@ -511,19 +522,34 @@ def generer_json(instructions: str, texte: str, modele_pydantic: Type[T]) -> Res
             ]
             continue
         rep_totale = _Reponse("", tokens_prompt or None, tokens_generes or None)
-        return _terminer(objet, fournisseur, modele, debut, tentative, rep_totale)
+        corrections: list[dict] = []
+        if controles:
+            objet, corrections = _appliquer_controles(objet, texte)
+        return _terminer(objet, fournisseur, modele, debut, tentative, rep_totale, corrections)
     # La boucle renvoie un résultat ou lève une erreur : aucune autre sortie possible.
 
 
+def _appliquer_controles(objet: BaseModel, texte: str) -> tuple[BaseModel, list[dict]]:
+    """Contrôles côté code, seulement pour un ProfilCV (import tardif : rien à l'import)."""
+    from app.schemas.cv import ProfilCV
+    from app.services.controles_profil import appliquer_controles
+
+    if not isinstance(objet, ProfilCV):
+        return objet, []
+    return appliquer_controles(objet, texte)
+
+
 def _terminer(objet: BaseModel, fournisseur: str, modele: str, debut: float,
-              tentatives: int, rep: _Reponse) -> ResultatLLM:
+              tentatives: int, rep: _Reponse, corrections: Optional[list[dict]] = None) -> ResultatLLM:
     """Construit le résultat et écrit un journal sans aucune donnée personnelle."""
+    corrections = corrections or []
     duree = time.perf_counter() - debut
     journal.info(
-        "LLM %s/%s : %.1f s, %s tentative(s), tokens prompt=%s, générés=%s",
-        fournisseur, modele, duree, tentatives, rep.tokens_prompt, rep.tokens_generes,
+        "LLM %s/%s : %.1f s, %s tentative(s), tokens prompt=%s, générés=%s, corrections=%s",
+        fournisseur, modele, duree, tentatives, rep.tokens_prompt, rep.tokens_generes, len(corrections),
     )
     return ResultatLLM(
         objet=objet, fournisseur=fournisseur, modele=modele, duree_s=round(duree, 2),
         tentatives=tentatives, tokens_prompt=rep.tokens_prompt, tokens_generes=rep.tokens_generes,
+        corrections=corrections,
     )

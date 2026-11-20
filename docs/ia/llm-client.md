@@ -1,6 +1,6 @@
 # Client LLM : l'interrupteur `LLM_PROVIDER`
 
-Sert à : expliquer comment appeler le LLM et choisir le mode (Ollama, Gemini, test). Pour : tous les membres, E1, E2, E6. Version 0.3, 2026-11-19. Code : [`backend/app/services/llm_client.py`](../../backend/app/services/llm_client.py). C'est une proposition d'E4, hors du plan officiel, **à valider par l'équipe**.
+Sert à : expliquer comment appeler le LLM et choisir le mode (Ollama, Gemini, test). Pour : tous les membres, E1, E2, E6. Version 0.5 (v2 et contrôles par défaut), 2026-11-20. Code : [`backend/app/services/llm_client.py`](../../backend/app/services/llm_client.py). C'est une proposition d'E4, hors du plan officiel, **à valider par l'équipe**. Les autres rôles appellent toujours la même fonction et reçoivent toujours un objet Pydantic validé.
 
 ## 1. Les trois modes
 
@@ -9,8 +9,6 @@ Sert à : expliquer comment appeler le LLM et choisir le mode (Ollama, Gemini, t
 | `ollama` (par défaut) | Modèle local `qwen3.5:4b`. Privé, mais lent (plusieurs minutes par CV). | toutes |
 | `gemini` | API Gemini, niveau gratuit. Rapide (quelques secondes). | **CV fictifs uniquement** ([pourquoi](choix-llm.md)) |
 | `test` | Aucun modèle : une réponse fixe et fictive, tout de suite, sans réseau. | aucune |
-
-Pour les autres rôles, rien ne change : on appelle toujours la même fonction, et on reçoit toujours un objet Pydantic validé.
 
 ## 2. Changer de mode
 
@@ -38,13 +36,16 @@ Pour les autres rôles, rien ne change : on appelle toujours la même fonction, 
 from app.schemas.cv import ProfilCV
 from app.services.llm_client import charger_prompt, fournisseur_actif, generer_json
 
-resultat = generer_json(charger_prompt("cv_extraction_v1"), texte_du_cv, ProfilCV)
-profil = resultat.objet   # ProfilCV validé
-# aussi : resultat.fournisseur, .modele, .duree_s, .tentatives, .tokens_prompt, .tokens_generes
+resultat = generer_json(None, texte_du_cv, ProfilCV)          # défaut : cv_extraction_v2 + contrôles
+resultat = generer_json(None, texte_du_cv, ProfilCV, nom_prompt="cv_extraction_v1", controles=False)
+profil = resultat.objet   # ProfilCV validé (et corrigé par les contrôles, sauf controles=False)
+# aussi : .fournisseur, .modele, .duree_s, .tentatives, .tokens_prompt, .tokens_generes, .corrections
 fournisseur_actif()       # "ollama", "gemini" ou "test" (sans secret) : utile pour un bandeau « mode démo »
 ```
 
-Le texte remplace `{{TEXTE_CV}}` (ou `{{TEXTE}}`) dans le prompt.
+- Si le premier argument n'est pas `None`, c'est le texte du prompt lui-même (ex. `charger_prompt(...)`). Le texte du CV remplace `{{TEXTE_CV}}`.
+- `nom_prompt` (défaut `cv_extraction_v2`, mesurée sur 6 CV fictifs : [strategie-prompts.md](strategie-prompts.md)) ; `cv_extraction_v1` reste disponible.
+- `controles` (défaut `True`) : applique [`controles_profil.py`](../../backend/app/services/controles_profil.py) à un `ProfilCV` seulement (valeurs vides, pays, titre, mention, contrat, niveaux, compétences ; [table des diplômes](schemas-json.md)) ; `controles=False` les désactive. Les autres sorties ne sont pas touchées. `resultat.corrections` liste chaque correction : `{"champ": "...", "correction": "..."}`, **sans valeur du CV**. Jamais appliqué en mode `test`. Aucune nouvelle variable d'environnement.
 
 ## 4. Protections et erreurs
 
@@ -52,29 +53,28 @@ Le texte remplace `{{TEXTE_CV}}` (ou `{{TEXTE}}`) dans le prompt.
 |---|---|
 | Garde-fou Gemini | `gemini` est refusé si `APP_ENV` n'est pas `dev` ou `demo` (`ErreurModeInterdit`). |
 | Clé | Elle est envoyée dans l'en-tête `x-goog-api-key`, jamais dans l'URL. Si elle manque : `ErreurConfiguration`. |
-| Journaux | Ils contiennent seulement le mode, le modèle, la durée, les tentatives et les tokens. Jamais le CV, jamais la clé. |
+| Journaux | Mode, modèle, durée, tentatives, tokens et nombre de corrections. Jamais le CV, jamais la clé. |
 | JSON invalide | Une seule nouvelle tentative, avec l'erreur renvoyée au modèle. Ensuite : `ErreurSortieInvalide`. |
 | Délai | Chaque appel est limité par `LLM_TIMEOUT_S`. Au-delà : `ErreurDelai`. |
 | Erreur 503 de Gemini | 2 réessais au plus, après 2 s puis 5 s ; jamais pour une autre erreur. Ensuite : `ErreurFournisseur` (code dans `code_http`). |
 | Mémoire (Ollama) | Le modèle reste chargé **10 minutes** après un appel (environ 3 Go de RAM). Pour libérer la mémoire tout de suite : `ollama stop qwen3.5:4b`. |
-
-Toutes les erreurs héritent de `ErreurLLM` et ont un message en français, sans secret.
+| Erreurs | Toutes héritent de `ErreurLLM` ; message en français, sans secret. |
 
 ## 5. Détails techniques
 
 - **Ollama** : `POST /api/chat`, `stream: false`, `format` = schéma Pydantic, `think: false` si le modèle a un mode réflexion, `keep_alive: 10m`.
 - **Gemini** : API REST `generateContent` (dite « legacy », mais toujours prise en charge), `generationConfig.responseFormat.text` en JSON, `thinkingLevel: "minimal"`. Documentation : <https://aistudio.google.com/docs/structured-output>.
 - **Schéma envoyé à Gemini** : les `$ref` sont remplacés par leur contenu ; `anyOf` + `null` devient `type: [T, "null"]` ; `pattern`, `default`, `examples` et `title` sont retirés ; **toutes les propriétés deviennent obligatoires, mais acceptent `null`**. Sans cette dernière règle, Gemini omettait presque tous les champs. Pydantic contrôle quand même tout après la réponse.
-- **Test** : la réponse fixe est [`llm_fixtures/profil_cv_test.json`](../../backend/app/services/llm_fixtures/profil_cv_test.json) (profil fictif).
+- **Test** : réponse fixe [`llm_fixtures/profil_cv_test.json`](../../backend/app/services/llm_fixtures/profil_cv_test.json) (profil fictif).
 
 ## 6. Testé et non testé
 
-Mesures : voir [benchmark/resultats.md](benchmark/resultats.md). CV fictifs uniquement, une mesure par cas.
+Mesures : [benchmark/resultats.md](benchmark/resultats.md) (CV fictifs, une mesure par cas).
 
 | Testé | Pas encore testé |
 |---|---|
 | Mode `test` | Nouvelle tentative après un JSON invalide (aucun cas rencontré) |
 | Mode `gemini` sur 5 CV, puis sur 3 CV français et 3 CV anglais | Délai maximal en conditions réelles |
 | Mode `ollama` par défaut (sans `LLM_PROVIDER`), sur cv4 | Mode `ollama` sur un CV long |
-| Garde-fou, réessai 503 et message du mode actif : hors ligne, avec de fausses réponses | Réessai 503 avec la vraie API ; erreur 429 réelle |
-| | Limites du niveau gratuit de Gemini : non publiées |
+| Hors ligne, avec de fausses réponses : garde-fou, réessai 503, message du mode, `nom_prompt`, contrôles par défaut et `controles=False` (`verifier_v2.py`) | Réessai 503 avec la vraie API ; erreur 429 réelle ; limites du niveau gratuit (non publiées) |
+| Mode `ollama` avec v1 et v2 (`controles=False`) sur 6 CV, contrôles appliqués ensuite hors ligne | **Les nouveaux défauts (v2 + contrôles dans le même appel) avec un vrai modèle** |

@@ -1,8 +1,8 @@
 # Format JSON du profil CV (`ProfilCV` v1.0)
 
-Sert à : définir exactement ce que le LLM renvoie quand il lit un CV. Pour : E4, E1, E2, E3, E5, E6. Version 1.0, 2026-11-19. Code : [`backend/app/schemas/cv.py`](../../backend/app/schemas/cv.py). Questions à E3 et E5 : [demandes-aux-autres-roles.md](demandes-aux-autres-roles.md).
+Sert à : définir exactement ce que le LLM renvoie quand il lit un CV. Pour : E4, E1, E2, E3, E5, E6. Version 1.2 (pays, valeurs vides), 2026-11-20. Code : [`backend/app/schemas/cv.py`](../../backend/app/schemas/cv.py). Questions à E3 et E5 : [demandes-aux-autres-roles.md](demandes-aux-autres-roles.md).
 
-**Le LLM recopie le CV dans des cases. Il n'invente rien, ne rédige rien, ne calcule rien.** Une information absente vaut `null` (ou `[]` pour une liste).
+**Le LLM recopie le CV dans des cases. Il n'invente rien, ne rédige rien, ne calcule rien.** Une information absente vaut `null` (ou `[]` pour une liste), jamais `""` : le code remplace les `""` restants et retire les éléments vides.
 
 ## Exemple complet (fictif, dans l'ordre officiel des champs)
 
@@ -40,7 +40,7 @@ Sert à : définir exactement ce que le LLM renvoie quand il lit un CV. Pour : E
 | Bloc | Champs | Règle |
 |---|---|---|
 | racine | `schema_version`, `langue_cv` | `schema_version` est rempli par le code (`"1.0"`) ; `langue_cv` : `"fr"`, `"en"`… |
-| `identite` | `nom_complet`, `email`, `telephone`, `ville`, `pays`, `liens` | Recopiés. Le pays n'est jamais déduit de la ville. |
+| `identite` | `nom_complet`, `email`, `telephone`, `ville`, `pays`, `liens` | Recopiés. Le pays n'est jamais déduit de la ville ni de la nationalité ; s'il manque, le code le recopie s'il est écrit sur la ligne de la ville (liste d'environ 80 pays, sinon `null`). |
 | racine | `titre_profil`, `resume` | **Recopiés** du CV, sinon `null`. Jamais rédigés. |
 | `competences` | `techniques`, `outils`, `transversales` | Seulement si **citées** dans le CV. |
 | `experiences[]` | `poste`, `entreprise`, `lieu`, `type_contrat`, `date_debut`, `date_fin`, `en_cours`, `missions`, `realisations`, `technologies` | Missions et réalisations recopiées, jamais reformulées. |
@@ -60,14 +60,15 @@ Sert à : définir exactement ce que le LLM renvoie quand il lit un CV. Pour : E
 7. **Le code calcule** les années d'expérience et le score de matching, jamais le LLM.
 8. **L'ordre des champs est fixe** : le même dans `cv.py` et dans le gabarit du prompt. Sinon, avec `format`, un champ placé trop tôt n'est jamais produit.
 
+## Niveau de diplôme : le modèle recopie, le code déduit
+
+Avec le prompt v2, le modèle remplit `niveau` **seulement s'il est écrit** dans le CV (« Bac+5 », « Bac+2 », « Bac »). Sinon, le code le déduit de l'intitulé du diplôme ([`controles_profil.py`](../../backend/app/services/controles_profil.py), contrôles activés par défaut).
+
+**Table des diplômes** (mot de l'intitulé → niveau) : doctorat, phd → `Doctorat` ; ingénieur, master, msc, mastère → `Bac+5` ; licence, bachelor, bsc, ba → `Bac+3` ; dut, bts, deug → `Bac+2` ; baccalauréat, bac → `Bac` ; aucun de ces mots → `null`.
+
 ## Qui utilise quoi
 
-| Rôle | Usage |
-|---|---|
-| E5 | Fournit le texte du CV ; l'extraction remplit `ProfilCV` via [`llm_client`](llm-client.md). |
-| E3 | Stocke le profil (identité séparée). |
-| E1 / E2 | Exposent et affichent le profil ; l'utilisateur peut le corriger. |
-| E6 | Vérifie : validation, absence d'invention, absence de données interdites. |
+E5 fournit le texte du CV ; l'extraction remplit `ProfilCV` via [`llm_client`](llm-client.md). E3 stocke le profil (identité séparée). E1 et E2 l'exposent et l'affichent, et l'utilisateur peut le corriger. E6 vérifie la validation, l'absence d'invention et l'absence de données interdites.
 
 ## Autres sorties du LLM (brouillons v0)
 
