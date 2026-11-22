@@ -50,3 +50,5 @@ storage/
 *.log
 
 data/cvs/
+data/offres_collectees.json
+
