@@ -1,0 +1,76 @@
+{
+  "langue_cv": "fr",
+  "identite": {
+    "nom_complet": "Salma Ennaji",
+    "email": "salma.ennaji@exemple.com",
+    "telephone": "+212 600 000 101",
+    "ville": "Casablanca",
+    "pays": "Maroc",
+    "liens": { "linkedin": null, "github": "github.com/salma-ennaji-demo", "portfolio": null }
+  },
+  "titre_profil": "Étudiante en Master Data Analytics & IA",
+  "resume": "Étudiante en deuxième année de master, passionnée par l'analyse de données et la visualisation.",
+  "competences": {
+    "techniques": ["Python", "SQL", "Machine Learning", "Statistiques"],
+    "outils": ["Pandas", "Scikit-learn", "Power BI", "Git", "Docker"],
+    "transversales": ["Travail en équipe", "Rigueur"]
+  },
+  "experiences": [
+    {
+      "poste": "Stagiaire Data Analyst",
+      "entreprise": "Tramelis Logistique",
+      "lieu": "Casablanca",
+      "type_contrat": "stage",
+      "date_debut": "2025-07",
+      "date_fin": "2025-09",
+      "en_cours": false,
+      "missions": [
+        "Nettoyage et préparation des données de livraison",
+        "Création de tableaux de bord de suivi sous Power BI"
+      ],
+      "realisations": ["Réduction de 25 % du temps de préparation du reporting hebdomadaire"],
+      "technologies": ["Python", "Pandas", "Power BI"]
+    }
+  ],
+  "formations": [
+    {
+      "diplome": "Master Data Analytics & Intelligence Artificielle",
+      "niveau": "Bac+5",
+      "etablissement": "Université Belmonde",
+      "domaine": "Data Analytics & Intelligence Artificielle",
+      "lieu": "Casablanca",
+      "date_debut": "2025-09",
+      "date_fin": null,
+      "en_cours": true,
+      "mention": null
+    },
+    {
+      "diplome": "Licence Sciences Mathématiques et Informatique",
+      "niveau": "Bac+3",
+      "etablissement": "Faculté des Sciences Orvalis",
+      "domaine": "Sciences Mathématiques et Informatique",
+      "lieu": "Rabat",
+      "date_debut": "2022-09",
+      "date_fin": "2025-06",
+      "en_cours": false,
+      "mention": "Bien"
+    }
+  ],
+  "projets": [
+    {
+      "nom": "Prévision de la demande",
+      "description": "modèle de prévision des ventes mensuelles d'une boutique fictive.",
+      "technologies": ["Python", "Scikit-learn"],
+      "lien": null,
+      "date": "2025-03"
+    }
+  ],
+  "certifications": [{ "nom": "Fondamentaux SQL", "organisme": "Académie Numérika", "date": "2025-02" }],
+  "langues": [
+    { "langue": "Arabe", "niveau": "natif" },
+    { "langue": "Français", "niveau": "C1" },
+    { "langue": "Anglais", "niveau": "B2" }
+  ],
+  "informations_pratiques": { "permis_conduire": "B", "mobilite": null, "disponibilite": null },
+  "centres_interet": ["Photographie", "Randonnée"]
+}

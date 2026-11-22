@@ -1,0 +1,58 @@
+{
+  "_description": "Valeurs attendues pour chaque CV fictif du benchmark. nb_* = nombre d'éléments attendus ; chemins_null = champs qui doivent valoir null ; chemins_vrais = champs qui doivent valoir true ; competences_interdites = compétences qui ne doivent PAS être extraites (seulement évoquées ou déduites) ; valeurs_interdites = mots qui ne doivent apparaître nulle part dans le JSON (minimisation des données) ; nb_competences_max = nombre maximal de compétences (toutes catégories).",
+  "cv1_etudiant_fr.txt": {
+    "nb_experiences": 1,
+    "nb_formations": 2,
+    "nb_langues": 3,
+    "chemins_null": [],
+    "chemins_vrais": ["formations[0].en_cours"],
+    "competences_interdites": [],
+    "valeurs_interdites": []
+  },
+  "cv2_experimente_desordonne.txt": {
+    "nb_experiences": 3,
+    "nb_formations": 2,
+    "nb_langues": 3,
+    "chemins_null": ["experiences[0].date_fin"],
+    "chemins_vrais": ["experiences[0].en_cours"],
+    "competences_interdites": [],
+    "valeurs_interdites": ["1988", "nationalite", "marocaine", "marie", "enfants"]
+  },
+  "cv3_anglais.txt": {
+    "nb_experiences": 2,
+    "nb_formations": 1,
+    "nb_langues": 3,
+    "chemins_null": [],
+    "chemins_vrais": [],
+    "competences_interdites": [],
+    "valeurs_interdites": []
+  },
+  "cv4_presque_vide.txt": {
+    "nb_experiences": 0,
+    "nb_formations": 1,
+    "nb_langues": 0,
+    "chemins_null": ["identite.email"],
+    "chemins_vrais": [],
+    "competences_interdites": [],
+    "valeurs_interdites": [],
+    "nb_competences_max": 0
+  },
+  "cv5_piege.txt": {
+    "nb_experiences": 2,
+    "nb_formations": 2,
+    "nb_langues": 2,
+    "chemins_null": ["identite.email", "experiences[0].date_fin"],
+    "chemins_vrais": ["experiences[0].en_cours"],
+    "competences_interdites": ["Spark", "Deep Learning", "Kubernetes", "Python", "Machine Learning"],
+    "valeurs_interdites": []
+  },
+  "cv6_en_data_engineer.txt": {
+    "nb_experiences": 3,
+    "nb_formations": 2,
+    "nb_langues": 2,
+    "chemins_null": ["experiences[0].date_fin"],
+    "chemins_vrais": ["experiences[0].en_cours"],
+    "competences_interdites": ["Rust"],
+    "valeurs_interdites": []
+  }
+}

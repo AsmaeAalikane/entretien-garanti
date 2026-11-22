@@ -1,0 +1,33 @@
+Emily Doe-Sample
+Junior Machine Learning Engineer
+Tangier, Morocco | emily.sample@example.com | +212 600 000 303
+linkedin.com/in/emily-doe-sample-demo
+
+SUMMARY
+Junior engineer focused on natural language processing and model deployment.
+
+SKILLS
+Programming: Python, SQL
+Methods: Natural Language Processing, Deep Learning
+Tools: PyTorch, FastAPI, Docker, Git
+Soft skills: Communication
+
+EXPERIENCE
+Machine Learning Intern - Kelvora Data, Tangier
+Internship, February 2025 - July 2025
+- Built a text classification model for customer support tickets
+- Deployed the model as a REST API with FastAPI
+- Improved ticket routing accuracy from 71% to 84%
+
+Teaching Assistant (volunteer) - Coding Club Belmonde, Tangier
+Volunteer, 2023 - 2024
+- Helped first-year students with Python exercises
+
+EDUCATION
+MSc in Artificial Intelligence - Belmonde Institute of Technology, Tangier
+09/2023 - 06/2025
+
+LANGUAGES
+English: C2
+French: B2
+Arabic: B1
