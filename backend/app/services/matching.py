@@ -26,6 +26,7 @@ from typing import Any, Iterable, Optional, Union
 from app.schemas.cv import ProfilCV
 from app.schemas.matching import ResultatMatching
 from app.services.controles_profil import normaliser
+from app.services.pseudonymisation import masquer
 
 journal = logging.getLogger(__name__)
 
@@ -76,11 +77,6 @@ CHAMPS_OFFRE = {
     "souhaitees": ("competences_souhaitees",),
 }
 
-_EMAIL = re.compile(r"\S+@\S+")
-_LIEN = re.compile(r"\S*(https?://|www\.|linkedin\.com|github\.com)\S*", re.I)
-_TELEPHONE = re.compile(r"\+?\d[\d .\-()]{6,}\d")
-_CHIFFRES_MIN_TELEPHONE = 9  # « 2010-2015 » (8 chiffres) reste une période, pas un téléphone
-
 _LONGUEUR_MAX_COMPETENCE = 5  # en mots
 
 
@@ -100,10 +96,10 @@ def _joindre(morceaux: Iterable[Optional[str]]) -> str:
 
 
 def _masquer(texte: str) -> str:
-    """Retire e-mails, liens et numéros de téléphone (9 chiffres ou plus) d'un texte libre."""
-    texte = _LIEN.sub(" ", _EMAIL.sub(" ", texte))
-    texte = _TELEPHONE.sub(lambda m: " " if sum(c.isdigit() for c in m.group()) >= _CHIFFRES_MIN_TELEPHONE
-                           else m.group(), texte)
+    """Texte libre sans nom, e-mail, lien ni téléphone (règles de ``pseudonymisation``)."""
+    texte, table = masquer(texte)
+    for marque in table:
+        texte = texte.replace(marque, " ")
     return re.sub(r"[ \t]+", " ", texte).strip()
 
 
@@ -120,7 +116,7 @@ def _competences_profil(profil: ProfilCV) -> list[str]:
 def texte_profil(profil: Union[ProfilCV, str]) -> str:
     """Texte du profil : titre, compétences, postes et technologies, formations, langues.
 
-    Un texte (str) est accepté tel quel, après retrait des e-mails, liens et téléphones.
+    Un texte (str) est accepté tel quel, après retrait du nom, des e-mails, liens et téléphones.
     """
     if isinstance(profil, str):
         return _masquer(profil)

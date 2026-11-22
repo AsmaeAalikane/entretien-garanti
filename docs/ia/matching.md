@@ -4,7 +4,7 @@ Sert à : expliquer comment le score de compatibilité est calculé. Pour : E1 (
 
 ## Comment ça marche
 
-1. Le profil devient un texte : titre, compétences, postes et technologies, formations, langues. Jamais le nom, l'e-mail, le téléphone ni l'adresse. Un texte brut est aussi accepté ; dans ce cas, les e-mails, liens et téléphones sont retirés.
+1. Le profil devient un texte : titre, compétences, postes et technologies, formations, langues. Jamais le nom, l'e-mail, le téléphone ni l'adresse. Un texte brut est aussi accepté ; dans ce cas, le nom, les e-mails, liens et téléphones sont retirés (`pseudonymisation.py`).
 2. L'offre devient un texte : titre, description, compétences exigées et souhaitées. Deux formats sont lus (voir la dernière section).
 3. Un modèle d'embedding transforme chaque texte en vecteur. Le **cosinus** entre le vecteur du profil et celui de l'offre mesure leur proximité. Aucun modèle de langage n'est utilisé.
 4. Règle du score : cosinus ≤ 0,15 → 0 ; cosinus ≥ 0,75 → 100 ; linéaire entre les deux, arrondi à l'entier. Les bornes viennent des mesures ci-dessous.
@@ -29,7 +29,7 @@ Pourquoi : taille et vitesse proches, mais MiniLM sépare nettement les domaines
 ## Limites (honnêtes)
 
 - Le score mesure la proximité des textes, pas l'adéquation réelle : « Machine Learning Engineer » obtient 75/100 pour cv1 avec seulement 2 compétences exigées sur 5. Il faut lire les compétences manquantes à côté du score.
-- Exception mesurée : pour cv2 en texte brut (deux colonnes, données personnelles), l'offre RH (0,287) passe devant l'offre ML (0,236). Un `ProfilCV` propre donne de meilleurs résultats qu'un texte brut.
+- Exception mesurée : pour cv2 en texte brut (deux colonnes, données personnelles), l'offre RH (0,276) passe devant l'offre ML (0,226). Un `ProfilCV` propre donne de meilleurs résultats qu'un texte brut.
 - Les bornes 0,15 / 0,75 viennent de 8 offres et 7 profils fictifs : à recalibrer sur de vraies offres.
 - Variantes de compétences : table courte (`ALIAS`), aucun synonyme entre langues au-delà de quelques cas (« apprentissage automatique » = « Machine Learning »). Une compétence d'une lettre (« R ») peut être trouvée à tort.
 - Ville : `NormalizedOffer.ville` vaut « Casablanca » par défaut ; une ville par défaut n'est pas distinguée d'une vraie ville. « Tanger » et « Tangier » sont des villes différentes pour le code.

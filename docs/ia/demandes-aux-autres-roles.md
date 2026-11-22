@@ -1,6 +1,6 @@
 # Questions d'E4 aux autres rôles
 
-Sert à : poser les questions dont la partie IA a besoin ; E4 ne modifie jamais les fichiers des autres rôles. Pour : E1, E2, E3, E5, E6, architecture et toute l'équipe. Version 1.6 (matching : seuil, colonne details, noms des champs d'offre), 2026-11-22. Réponse : un message dans le canal de l'équipe, ou cocher la case.
+Sert à : poser les questions dont la partie IA a besoin ; E4 ne modifie jamais les fichiers des autres rôles. Pour : E1, E2, E3, E5, E6, architecture et toute l'équipe. Version 1.7 (pseudonymisation : nom du compte ; matching : seuil, colonne details, noms des champs d'offre), 2026-11-22. Réponse : un message dans le canal de l'équipe, ou cocher la case.
 
 ## E1 : Backend & API
 
@@ -25,6 +25,7 @@ GEMINI_API_KEY=
 ```
 
 - [ ] Matching ([matching.md](matching.md)) : pouvez-vous appeler `calculer_matching` en tâche de fond (le premier appel charge le modèle, environ 4 s), ajouter vous-mêmes `cv_id` au résultat, et ajouter à `requirements.txt` PyTorch CPU (`--extra-index-url https://download.pytorch.org/whl/cpu`, `torch`) à côté de `sentence-transformers`, déjà présent ?
+- [ ] Pseudonymisation ([llm-client.md](llm-client.md)) : en appelant `generer_json`, pouvez-vous passer le nom du compte (`noms_connus=[nom]`) ? C'est la source la plus sûre ; sans elle, le nom n'est cherché qu'en tête du CV.
 
 ## E2 : Frontend
 

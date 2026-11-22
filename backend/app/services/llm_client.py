@@ -16,6 +16,9 @@ Règles de sécurité appliquées ici :
 - la clé Gemini est envoyée dans un en-tête HTTP, jamais dans l'URL ;
 - les journaux ne contiennent jamais le texte d'un CV, une donnée personnelle
   ou une clé : seulement fournisseur, modèle, durée, tokens, tentatives ;
+- pseudonymisation (activée par défaut, Ollama comme Gemini) : nom, e-mail, téléphone
+  et liens sont remplacés par [NOM], [EMAIL]… avant l'envoi, puis remis dans la réponse
+  sur notre machine (``services/pseudonymisation.py``) ;
 - rien ne s'exécute à l'import du module.
 
 Comportements utiles :
@@ -41,7 +44,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional, Type, TypeVar
+from typing import Any, Iterable, Optional, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -457,7 +460,8 @@ def _annoncer_mode(fournisseur: str) -> None:
 
 
 def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[T], *,
-                 nom_prompt: str = "cv_extraction_v2", controles: bool = True) -> ResultatLLM:
+                 nom_prompt: str = "cv_extraction_v2", controles: bool = True,
+                 pseudonymiser: bool = True, noms_connus: Iterable[str] = ()) -> ResultatLLM:
     """Envoie instructions + texte au fournisseur actif et renvoie un objet validé.
 
     - ``instructions`` : le prompt ; si ``None``, il est lu dans ``prompts/<nom_prompt>.txt`` ;
@@ -467,7 +471,10 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
     - ``nom_prompt`` : prompt utilisé si ``instructions`` vaut ``None``
       (défaut ``cv_extraction_v2`` ; ``cv_extraction_v1`` reste disponible) ;
     - ``controles`` (défaut vrai) : appliqués seulement si la sortie est un ``ProfilCV``,
-      jamais en mode ``test`` ; ``controles=False`` pour les désactiver.
+      jamais en mode ``test`` ; ``controles=False`` pour les désactiver ;
+    - ``pseudonymiser`` (défaut vrai) : le texte est masqué avant l'envoi et la réponse
+      restaurée avant les contrôles, qui lisent le texte d'origine ; ``noms_connus`` :
+      noms à masquer en plus du nom détecté (ex. nom du compte).
 
     Si la réponse est invalide, une seule nouvelle tentative est faite avec
     l'erreur de validation ; ensuite ``ErreurSortieInvalide``.
@@ -493,7 +500,12 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
     schema = modele_pydantic.model_json_schema()
     # schema_version est rempli par le code, jamais par le modèle (règle 10).
     schema.get("properties", {}).pop("schema_version", None)
-    messages = [{"role": "user", "content": _construire_prompt(instructions, texte)}]
+    texte_envoye, table = texte, {}
+    if pseudonymiser:
+        from app.services.pseudonymisation import masquer
+        texte_envoye, table = masquer(texte, noms_connus)
+        journal.info("LLM : %d valeur(s) personnelle(s) masquée(s) avant l'envoi", len(table))
+    messages = [{"role": "user", "content": _construire_prompt(instructions, texte_envoye)}]
 
     tokens_prompt, tokens_generes = 0, 0
     for tentative in (1, 2):
@@ -521,6 +533,9 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
                 )},
             ]
             continue
+        if table:
+            from app.services.pseudonymisation import restaurer
+            objet = modele_pydantic.model_validate(restaurer(objet.model_dump(), table))
         rep_totale = _Reponse("", tokens_prompt or None, tokens_generes or None)
         corrections: list[dict] = []
         if controles:

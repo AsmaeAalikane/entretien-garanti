@@ -116,8 +116,8 @@ def verifications_sans_modele(offres, profils) -> None:
              all(v in t for v in ["Master Data Analytics", "Power BI", "Stagiaire Data Analyst",
                                   "Licence", "Anglais"]))
     t = mt.texte_profil(profils["cv1_etudiant_fr"])
-    verifier("texte_profil(str) : e-mail, téléphone et lien retirés",
-             "@" not in t and "600 000" not in t and "github" not in t)
+    verifier("texte_profil(str) : nom, e-mail, téléphone et lien retirés",
+             not any(v in t for v in ["Salma", "Ennaji", "@", "600 000", "github", "[NOM]"]))
     verifier("texte_profil(str) : dates conservées (pas prises pour un téléphone)",
              "09/2022 - 06/2025" in t and "2010-2015" in mt.texte_profil(profils["cv2_experimente_desordonne"]))
     o = offres[0]
