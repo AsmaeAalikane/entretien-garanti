@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   Sparkles, 
@@ -21,19 +21,31 @@ export default function UploadCvPage() {
     userData
   } = useApp();
 
-  const [fileName, setFileName] = useState('cv_salma_elmansouri.pdf');
-  const [uploadProgress, setUploadProgress] = useState(78);
+  const [fileName, setFileName] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
 
-  // Editable local state for extracted data
+  // Editable local state for extracted data - initialized empty
   const [editData, setEditData] = useState({
-    personal: extractedCv ? extractedCv.personal : "Salma El Mansouri · Casablanca, Maroc",
-    experiences: extractedCv ? extractedCv.experiences : "Data Analyst Junior · Atlas Data Lab · 2024—2026",
-    education: extractedCv ? extractedCv.education : "Master Data Science · Université Hassan II · 2024",
-    skills: extractedCv ? extractedCv.skills : ["Python", "SQL", "Power BI"],
-    languages: extractedCv ? extractedCv.languages : "Français, anglais, arabe · Google Data Analytics"
+    personal: extractedCv ? extractedCv.personal : "",
+    experiences: extractedCv ? extractedCv.experiences : "",
+    education: extractedCv ? extractedCv.education : "",
+    skills: extractedCv ? extractedCv.skills : [],
+    languages: extractedCv ? extractedCv.languages : ""
   });
+
+  useEffect(() => {
+    if (extractedCv) {
+      setEditData({
+        personal: extractedCv.personal || "",
+        experiences: extractedCv.experiences || "",
+        education: extractedCv.education || "",
+        skills: extractedCv.skills || [],
+        languages: extractedCv.languages || ""
+      });
+    }
+  }, [extractedCv]);
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {
@@ -153,22 +165,28 @@ export default function UploadCvPage() {
                 Importer mon CV
               </label>
 
-              {/* Progress bar matching screenshot */}
-              <div className="w-full max-w-sm mt-8 text-left">
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-semibold text-[#142746] truncate max-w-[200px]">{fileName}</span>
-                  <span className="font-bold text-[#6655F5]">{uploadProgress}%</span>
+              {/* Progress bar — displayed only when a file has been selected */}
+              {fileName ? (
+                <div className="w-full max-w-sm mt-8 text-left">
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="font-semibold text-[#142746] truncate max-w-[200px]">{fileName}</span>
+                    <span className="font-bold text-[#6655F5]">{uploadProgress}%</span>
+                  </div>
+                  <div className="w-full bg-[#EAF0FF] h-2 rounded-full overflow-hidden">
+                    <div 
+                      className="bg-[#6655F5] h-full rounded-full transition-all duration-300"
+                      style={{ width: `${uploadProgress}%` }}
+                    ></div>
+                  </div>
+                  <p className="text-[11px] text-[#657895] mt-1.5">
+                    {uploadProgress < 100 ? 'Import sécurisé en cours...' : 'Importation terminée avec succès.'}
+                  </p>
                 </div>
-                <div className="w-full bg-[#EAF0FF] h-2 rounded-full overflow-hidden">
-                  <div 
-                    className="bg-[#6655F5] h-full rounded-full transition-all duration-300"
-                    style={{ width: `${uploadProgress}%` }}
-                  ></div>
-                </div>
-                <p className="text-[11px] text-[#657895] mt-1.5">
-                  {uploadProgress < 100 ? 'Import sécurisé en cours...' : 'Importation terminée avec succès.'}
+              ) : (
+                <p className="text-xs text-[#8A9EB8] mt-6">
+                  Aucun fichier sélectionné pour le moment
                 </p>
-              </div>
+              )}
 
             </div>
 
@@ -178,34 +196,50 @@ export default function UploadCvPage() {
 
               {/* Step 1: Lecture du CV */}
               <div className="flex items-center gap-3.5">
-                <div className="w-6 h-6 rounded-full bg-[#6655F5] text-white flex items-center justify-center shrink-0">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold ${
+                  uploadProgress >= 25 ? 'bg-[#6655F5] text-white' : 'border border-[#D8E2F0] text-[#8A9EB8]'
+                }`}>
+                  {uploadProgress >= 25 ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : '1'}
                 </div>
-                <span className="text-xs font-semibold text-[#142746]">Lecture du CV</span>
+                <span className={`text-xs ${uploadProgress >= 25 ? 'font-semibold text-[#142746]' : 'font-medium text-[#657895]'}`}>
+                  Lecture du CV
+                </span>
               </div>
 
               {/* Step 2: Extraction des informations */}
               <div className="flex items-center gap-3.5">
-                <div className="w-6 h-6 rounded-full bg-[#6655F5] text-white flex items-center justify-center shrink-0">
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold ${
+                  uploadProgress >= 50 ? 'bg-[#6655F5] text-white' : 'border border-[#D8E2F0] text-[#8A9EB8]'
+                }`}>
+                  {uploadProgress >= 50 ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : '2'}
                 </div>
-                <span className="text-xs font-semibold text-[#142746]">Extraction des informations</span>
+                <span className={`text-xs ${uploadProgress >= 50 ? 'font-semibold text-[#142746]' : 'font-medium text-[#657895]'}`}>
+                  Extraction des informations
+                </span>
               </div>
 
               {/* Step 3: Identification des compétences */}
               <div className="flex items-center gap-3.5">
-                <div className="w-6 h-6 rounded-full bg-[#EAF0FF] text-[#6655F5] flex items-center justify-center shrink-0">
-                  <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold ${
+                  uploadProgress >= 75 ? 'bg-[#6655F5] text-white' : 'border border-[#D8E2F0] text-[#8A9EB8]'
+                }`}>
+                  {uploadProgress >= 75 ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : '3'}
                 </div>
-                <span className="text-xs font-semibold text-[#142746]">Identification des compétences</span>
+                <span className={`text-xs ${uploadProgress >= 75 ? 'font-semibold text-[#142746]' : 'font-medium text-[#657895]'}`}>
+                  Identification des compétences
+                </span>
               </div>
 
               {/* Step 4: Structuration du profil */}
               <div className="flex items-center gap-3.5">
-                <div className="w-6 h-6 rounded-full border border-[#D8E2F0] text-[#657895] flex items-center justify-center shrink-0 text-xs font-bold">
-                  4
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-xs font-semibold ${
+                  uploadProgress >= 100 ? 'bg-[#6655F5] text-white' : 'border border-[#D8E2F0] text-[#8A9EB8]'
+                }`}>
+                  {uploadProgress >= 100 ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : '4'}
                 </div>
-                <span className="text-xs font-medium text-[#657895]">Structuration du profil</span>
+                <span className={`text-xs ${uploadProgress >= 100 ? 'font-semibold text-[#142746]' : 'font-medium text-[#657895]'}`}>
+                  Structuration du profil
+                </span>
               </div>
 
             </div>
@@ -220,9 +254,15 @@ export default function UploadCvPage() {
                 <h3 className="text-base font-bold text-[#142746]">
                   Aperçu des données extraites
                 </h3>
-                <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#EAF0FF] text-[#6655F5]">
-                  À vérifier
-                </span>
+                {Boolean(editData.personal || editData.experiences || editData.education || (editData.skills && editData.skills.length > 0)) ? (
+                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#EAF0FF] text-[#6655F5]">
+                    À vérifier
+                  </span>
+                ) : (
+                  <span className="text-xs font-medium px-3 py-1 rounded-full bg-gray-100 text-[#8A9EB8]">
+                    En attente
+                  </span>
+                )}
               </div>
 
               {/* Informations personnelles */}
@@ -232,11 +272,16 @@ export default function UploadCvPage() {
                   <input
                     type="text"
                     value={editData.personal}
+                    placeholder="Ex. Prénom Nom · Ville, Pays"
                     onChange={(e) => setEditData({ ...editData, personal: e.target.value })}
                     className="w-full text-xs p-2 rounded-lg border border-[#D8E2F0]"
                   />
                 ) : (
-                  <p className="text-xs text-[#657895]">{editData.personal}</p>
+                  editData.personal ? (
+                    <p className="text-xs text-[#657895]">{editData.personal}</p>
+                  ) : (
+                    <p className="text-xs text-[#8A9EB8] italic">Aucune information extraite pour le moment</p>
+                  )
                 )}
               </div>
 
@@ -247,11 +292,16 @@ export default function UploadCvPage() {
                   <textarea
                     rows={2}
                     value={editData.experiences}
+                    placeholder="Ex. Poste · Entreprise · Dates"
                     onChange={(e) => setEditData({ ...editData, experiences: e.target.value })}
                     className="w-full text-xs p-2 rounded-lg border border-[#D8E2F0]"
                   />
                 ) : (
-                  <p className="text-xs text-[#657895]">{editData.experiences}</p>
+                  editData.experiences ? (
+                    <p className="text-xs text-[#657895]">{editData.experiences}</p>
+                  ) : (
+                    <p className="text-xs text-[#8A9EB8] italic">Aucune expérience extraite pour le moment</p>
+                  )
                 )}
               </div>
 
@@ -262,27 +312,36 @@ export default function UploadCvPage() {
                   <input
                     type="text"
                     value={editData.education}
+                    placeholder="Ex. Diplôme · École · Année"
                     onChange={(e) => setEditData({ ...editData, education: e.target.value })}
                     className="w-full text-xs p-2 rounded-lg border border-[#D8E2F0]"
                   />
                 ) : (
-                  <p className="text-xs text-[#657895]">{editData.education}</p>
+                  editData.education ? (
+                    <p className="text-xs text-[#657895]">{editData.education}</p>
+                  ) : (
+                    <p className="text-xs text-[#8A9EB8] italic">Aucune formation extraite pour le moment</p>
+                  )
                 )}
               </div>
 
               {/* Compétences techniques */}
               <div>
                 <p className="text-xs font-bold text-[#142746] mb-2">Compétences techniques</p>
-                <div className="flex flex-wrap gap-2">
-                  {editData.skills.map((skill, idx) => (
-                    <span 
-                      key={idx}
-                      className="px-3 py-1 rounded-full text-xs font-semibold bg-[#EAF0FF] text-[#142F59]"
-                    >
-                      {skill}
-                    </span>
-                  ))}
-                </div>
+                {editData.skills && editData.skills.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {editData.skills.map((skill, idx) => (
+                      <span 
+                        key={idx}
+                        className="px-3 py-1 rounded-full text-xs font-semibold bg-[#EAF0FF] text-[#142F59]"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#8A9EB8] italic">Aucune compétence extraite pour le moment</p>
+                )}
               </div>
 
               {/* Langues et certifications */}
@@ -292,11 +351,16 @@ export default function UploadCvPage() {
                   <input
                     type="text"
                     value={editData.languages}
+                    placeholder="Ex. Langues parlées, certifications"
                     onChange={(e) => setEditData({ ...editData, languages: e.target.value })}
                     className="w-full text-xs p-2 rounded-lg border border-[#D8E2F0]"
                   />
                 ) : (
-                  <p className="text-xs text-[#657895]">{editData.languages}</p>
+                  editData.languages ? (
+                    <p className="text-xs text-[#657895]">{editData.languages}</p>
+                  ) : (
+                    <p className="text-xs text-[#8A9EB8] italic">Aucune certification extraite pour le moment</p>
+                  )
                 )}
               </div>
 

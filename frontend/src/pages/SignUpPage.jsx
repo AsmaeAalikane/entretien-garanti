@@ -9,8 +9,7 @@ export default function SignUpPage() {
     fullName: '',
     email: '',
     password: '',
-    confirmPassword: '',
-    agreeTerms: false
+    confirmPassword: ''
   });
 
   const [showPassword, setShowPassword] = useState(false);
@@ -38,11 +37,6 @@ export default function SignUpPage() {
 
     if (formData.password !== formData.confirmPassword) {
       setError('Les deux mots de passe ne correspondent pas.');
-      return;
-    }
-
-    if (!formData.agreeTerms) {
-      setError('Veuillez accepter les conditions d’utilisation.');
       return;
     }
 
@@ -130,8 +124,7 @@ export default function SignUpPage() {
                 fullName: 'Salma El Mansouri',
                 email: 'salma.elmansouri@email.ma',
                 password: 'password123',
-                confirmPassword: 'password123',
-                agreeTerms: true
+                confirmPassword: 'password123'
               });
             }}
             className="w-full py-3 px-4 border border-[#D8E2F0] hover:bg-gray-50 rounded-xl flex items-center justify-center gap-3 text-sm font-semibold text-[#142746] transition shadow-sm"
@@ -145,11 +138,15 @@ export default function SignUpPage() {
             <span>Continuer avec Google</span>
           </button>
 
-          <div className="relative flex items-center justify-center">
-            <div className="border-t border-[#D8E2F0] w-full"></div>
-            <span className="bg-white px-3 text-xs text-[#657895] uppercase font-medium tracking-wider relative">
-              ou avec votre email
-            </span>
+          <div className="relative my-4">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-[#D8E2F0]"></div>
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-3 text-[#657895] font-medium tracking-wider">
+                ou avec votre email
+              </span>
+            </div>
           </div>
 
           {error && (
@@ -226,24 +223,10 @@ export default function SignUpPage() {
               />
             </div>
 
-            {/* Conditions Checkbox */}
-            <div className="flex items-start gap-2.5 pt-1">
-              <input
-                type="checkbox"
-                id="terms"
-                checked={formData.agreeTerms}
-                onChange={(e) => setFormData({ ...formData, agreeTerms: e.target.checked })}
-                className="mt-1 w-4 h-4 rounded text-[#142F59] border-[#D8E2F0] focus:ring-[#6655F5]"
-              />
-              <label htmlFor="terms" className="text-xs text-[#657895] leading-relaxed cursor-pointer select-none">
-                J'accepte les conditions d'utilisation et la politique de confidentialité.
-              </label>
-            </div>
-
             {/* Submit Button */}
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#142F59] hover:bg-[#19365F] text-white rounded-xl text-sm font-semibold transition shadow-md hover:shadow-lg mt-2"
+              className="w-full py-3.5 bg-[#142F59] hover:bg-[#19365F] text-white rounded-xl text-sm font-semibold transition shadow-md hover:shadow-lg mt-4"
             >
               Créer mon compte
             </button>

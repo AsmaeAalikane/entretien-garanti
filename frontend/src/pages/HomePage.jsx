@@ -9,15 +9,82 @@ import {
   FileSearch, 
   Target, 
   FileEdit, 
-  BarChart3, 
-  CheckCircle2 
+  BarChart3 
 } from 'lucide-react';
 
+const homeTranslations = {
+  en: {
+    heroBadge: "Transparent AI powered job search",
+    heroTitle: "Your next interview starts here.",
+    heroDesc: "Optimize your job search with artificial intelligence. Analyze your resume, discover the best opportunities, and craft tailored applications with method and confidence.",
+    startFree: "Get started for free",
+    explorePlatform: "Explore the platform",
+    controlBadge: "You stay in control",
+    matchingBadge: "Explainable matching",
+    featuresPill: "Structured Job Search",
+    featuresTitle: "Everything you need to apply with clarity.",
+    feature1Title: "Smart Resume Analysis",
+    feature1Desc: "Extract your details and review every piece of information before saving.",
+    feature2Title: "Offer Matching",
+    feature2Desc: "Understand your profile strengths and identify skills to develop.",
+    feature3Title: "Tailored Documents",
+    feature3Desc: "Prepare a customized CV and a cover letter to review before applying.",
+    feature4Title: "Application Tracking",
+    feature4Desc: "Keep a crystal-clear overview of all your applications and statuses.",
+    howItWorksPill: "Simple, yet controlled",
+    howItWorksTitle: "Your journey in four steps.",
+    step1Title: "Create your account",
+    step1Desc: "Centralize your preferences and career goals.",
+    step2Title: "Upload your resume",
+    step2Desc: "The AI provides a structured profile, ready for your validation.",
+    step3Title: "Explore opportunities",
+    step3Desc: "Compare matched openings tailored to your skill set.",
+    step4Title: "Prepare and follow up",
+    step4Desc: "Review your documents and manage your application pipeline.",
+    footerProject: "entretien-garanti",
+    footerGithub: "GitHub — entretien-garanti",
+    footerCopyright: "© 2026 Data science project"
+  },
+  fr: {
+    heroBadge: "IA transparente au service de votre recherche",
+    heroTitle: "Votre prochain entretien commence ici.",
+    heroDesc: "Optimisez votre recherche d'emploi grâce à l'intelligence artificielle. Analysez votre CV, trouvez les meilleures opportunités et préparez vos candidatures avec méthode.",
+    startFree: "Commencer gratuitement",
+    explorePlatform: "Découvrir la plateforme",
+    controlBadge: "Vous gardez le contrôle",
+    matchingBadge: "Matching explicable",
+    featuresPill: "Une recherche plus structurée",
+    featuresTitle: "Tout ce qu'il faut pour candidater avec clarté.",
+    feature1Title: "Analyse intelligente du CV",
+    feature1Desc: "Extrayez vos informations et vérifiez chaque détail avant de l'enregistrer.",
+    feature2Title: "Matching avec les offres",
+    feature2Desc: "Comprenez les forces de votre profil et les compétences à développer.",
+    feature3Title: "Documents personnalisés",
+    feature3Desc: "Préparez un CV adapté et une lettre à relire avant toute utilisation.",
+    feature4Title: "Suivi des candidatures",
+    feature4Desc: "Gardez une vision nette de vos démarches et de leurs évolutions.",
+    howItWorksPill: "Simple, mais contrôlé",
+    howItWorksTitle: "Votre parcours en quatre étapes.",
+    step1Title: "Créez votre compte",
+    step1Desc: "Centralisez vos préférences et objectifs.",
+    step2Title: "Importez votre CV",
+    step2Desc: "L'IA propose une lecture structurée, à valider.",
+    step3Title: "Explorez les offres",
+    step3Desc: "Comparez les opportunités à votre profil.",
+    step4Title: "Préparez et suivez",
+    step4Desc: "Relisez vos documents et pilotez vos candidatures.",
+    footerProject: "entretien-garanti",
+    footerGithub: "GitHub — entretien-garanti",
+    footerCopyright: "© 2026 Data science project"
+  }
+};
+
 export default function HomePage() {
-  const { navigateTo } = useApp();
+  const { navigateTo, language } = useApp();
+  const t = homeTranslations[language] || homeTranslations.en;
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] flex flex-col">
+    <div className="min-h-screen bg-white flex flex-col">
       <Navbar />
 
       {/* HERO SECTION */}
@@ -28,15 +95,15 @@ export default function HomePage() {
           <div className="lg:col-span-7 space-y-6">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EAF0FF] border border-[#D8D4FD] text-[#6655F5] text-xs font-semibold">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>IA transparente au service de votre recherche</span>
+              <span>{t.heroBadge}</span>
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-[#142746] leading-[1.15] tracking-tight">
-              Votre prochain entretien commence ici.
+              {t.heroTitle}
             </h1>
 
             <p className="text-lg text-[#657895] leading-relaxed max-w-2xl">
-              Optimisez votre recherche d'emploi grâce à l'intelligence artificielle. Analysez votre CV, trouvez les meilleures opportunités et préparez vos candidatures avec méthode.
+              {t.heroDesc}
             </p>
 
             {/* CTAs */}
@@ -45,7 +112,7 @@ export default function HomePage() {
                 onClick={() => navigateTo('signup')}
                 className="bg-[#142F59] hover:bg-[#19365F] text-white px-7 py-3.5 rounded-xl font-semibold text-base transition-all shadow-md hover:shadow-lg flex items-center gap-2 group"
               >
-                <span>Commencer gratuitement</span>
+                <span>{t.startFree}</span>
                 <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
               </button>
 
@@ -56,7 +123,7 @@ export default function HomePage() {
                 }}
                 className="bg-white hover:bg-gray-50 border border-[#D8E2F0] text-[#142746] px-6 py-3.5 rounded-xl font-semibold text-base transition shadow-sm"
               >
-                Découvrir la plateforme
+                {t.explorePlatform}
               </button>
             </div>
 
@@ -64,11 +131,11 @@ export default function HomePage() {
             <div className="flex flex-wrap items-center gap-6 pt-4 text-sm text-[#657895]">
               <div className="flex items-center gap-2 font-medium">
                 <ShieldCheck className="w-4 h-4 text-[#6655F5]" />
-                <span>Vous gardez le contrôle</span>
+                <span>{t.controlBadge}</span>
               </div>
               <div className="flex items-center gap-2 font-medium">
                 <Eye className="w-4 h-4 text-[#6655F5]" />
-                <span>Matching explicable</span>
+                <span>{t.matchingBadge}</span>
               </div>
             </div>
           </div>
@@ -92,13 +159,13 @@ export default function HomePage() {
       </section>
 
       {/* FEATURES SECTION */}
-      <section id="features" className="py-20 px-6 max-w-7xl mx-auto w-full">
+      <section id="features" className="py-20 px-6 max-w-7xl mx-auto w-full border-t border-[#F0F4FA]">
         <div className="text-center max-w-2xl mx-auto mb-16">
           <p className="text-xs font-bold uppercase tracking-wider text-[#6655F5] mb-2">
-            Une recherche plus structurée
+            {t.featuresPill}
           </p>
           <h2 className="text-3xl font-extrabold text-[#142746]">
-            Tout ce qu'il faut pour candidater avec clarté.
+            {t.featuresTitle}
           </h2>
         </div>
 
@@ -109,10 +176,10 @@ export default function HomePage() {
               <FileSearch className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-[#142746] mb-2">
-              Analyse intelligente du CV
+              {t.feature1Title}
             </h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Extrayez vos informations et vérifiez chaque détail avant de l'enregistrer.
+              {t.feature1Desc}
             </p>
           </div>
 
@@ -122,10 +189,10 @@ export default function HomePage() {
               <Target className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-[#142746] mb-2">
-              Matching avec les offres
+              {t.feature2Title}
             </h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Comprenez les forces de votre profil et les compétences à développer.
+              {t.feature2Desc}
             </p>
           </div>
 
@@ -135,10 +202,10 @@ export default function HomePage() {
               <FileEdit className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-[#142746] mb-2">
-              Documents personnalisés
+              {t.feature3Title}
             </h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Préparez un CV adapté et une lettre à relire avant toute utilisation.
+              {t.feature3Desc}
             </p>
           </div>
 
@@ -148,23 +215,23 @@ export default function HomePage() {
               <BarChart3 className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold text-[#142746] mb-2">
-              Suivi des candidatures
+              {t.feature4Title}
             </h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Gardez une vision nette de vos démarches et de leurs évolutions.
+              {t.feature4Desc}
             </p>
           </div>
         </div>
       </section>
 
       {/* HOW IT WORKS SECTION */}
-      <section id="how-it-works" className="py-20 px-6 max-w-7xl mx-auto w-full">
+      <section id="how-it-works" className="py-20 px-6 max-w-7xl mx-auto w-full border-t border-[#F0F4FA]">
         <div className="text-center max-w-2xl mx-auto mb-16">
           <p className="text-xs font-bold uppercase tracking-wider text-[#6655F5] mb-2">
-            Simple, mais contrôlé
+            {t.howItWorksPill}
           </p>
           <h2 className="text-3xl font-extrabold text-[#142746]">
-            Votre parcours en quatre étapes.
+            {t.howItWorksTitle}
           </h2>
         </div>
 
@@ -172,129 +239,57 @@ export default function HomePage() {
           {/* Step 01 */}
           <div className="bg-white rounded-2xl p-7 border border-[#D8E2F0] shadow-sm hover:shadow-md transition">
             <span className="text-3xl font-extrabold text-[#6655F5] block mb-4">01</span>
-            <h3 className="text-lg font-bold text-[#142746] mb-2">Créez votre compte</h3>
+            <h3 className="text-lg font-bold text-[#142746] mb-2">{t.step1Title}</h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Centralisez vos préférences et objectifs.
+              {t.step1Desc}
             </p>
           </div>
 
           {/* Step 02 */}
           <div className="bg-white rounded-2xl p-7 border border-[#D8E2F0] shadow-sm hover:shadow-md transition">
             <span className="text-3xl font-extrabold text-[#6655F5] block mb-4">02</span>
-            <h3 className="text-lg font-bold text-[#142746] mb-2">Importez votre CV</h3>
+            <h3 className="text-lg font-bold text-[#142746] mb-2">{t.step2Title}</h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              L'IA propose une lecture structurée, à valider.
+              {t.step2Desc}
             </p>
           </div>
 
           {/* Step 03 */}
           <div className="bg-white rounded-2xl p-7 border border-[#D8E2F0] shadow-sm hover:shadow-md transition">
             <span className="text-3xl font-extrabold text-[#6655F5] block mb-4">03</span>
-            <h3 className="text-lg font-bold text-[#142746] mb-2">Explorez les offres</h3>
+            <h3 className="text-lg font-bold text-[#142746] mb-2">{t.step3Title}</h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Comparez les opportunités à votre profil.
+              {t.step3Desc}
             </p>
           </div>
 
           {/* Step 04 */}
           <div className="bg-white rounded-2xl p-7 border border-[#D8E2F0] shadow-sm hover:shadow-md transition">
             <span className="text-3xl font-extrabold text-[#6655F5] block mb-4">04</span>
-            <h3 className="text-lg font-bold text-[#142746] mb-2">Préparez et suivez</h3>
+            <h3 className="text-lg font-bold text-[#142746] mb-2">{t.step4Title}</h3>
             <p className="text-sm text-[#657895] leading-relaxed">
-              Relisez vos documents et pilotez vos candidatures.
+              {t.step4Desc}
             </p>
           </div>
-        </div>
-      </section>
-
-      {/* PRICING SECTION - Dark Navy background as in screenshot */}
-      <section id="pricing" className="bg-[#0E1E38] text-white py-24 px-6 mt-12">
-        <div className="max-w-7xl mx-auto">
-          
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <p className="text-xs font-bold uppercase tracking-wider text-purple-300 mb-2">
-              Des formules adaptées à vos besoins
-            </p>
-            <h2 className="text-3xl md:text-4xl font-extrabold text-white mb-3">
-              Choisissez votre rythme.
-            </h2>
-            <p className="text-sm text-[#8A9EB8]">
-              Les modalités détaillées seront précisées dans les spécifications du projet.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-            
-            {/* Card 1: Découverte */}
-            <div className="bg-white rounded-2xl p-8 text-[#142746] shadow-xl flex flex-col justify-between">
-              <div>
-                <h3 className="text-xl font-bold mb-1">Découverte</h3>
-                <p className="text-sm text-[#657895] mb-6">Fonctionnalités essentielles</p>
-                <div className="border-t border-[#D8E2F0] pt-6">
-                  <p className="text-xs text-[#657895]">Détails de l'offre à définir</p>
-                </div>
-              </div>
-              <button
-                onClick={() => navigateTo('signup')}
-                className="mt-8 w-full py-2.5 px-4 rounded-xl border border-[#D8E2F0] text-sm font-semibold hover:bg-gray-50 transition"
-              >
-                Sélectionner
-              </button>
-            </div>
-
-            {/* Card 2: Candidat (Populaire) */}
-            <div className="bg-white rounded-2xl p-8 text-[#142746] shadow-xl relative flex flex-col justify-between ring-2 ring-[#6655F5]">
-              <span className="absolute -top-3 right-6 bg-[#EAF0FF] text-[#6655F5] border border-[#D8D4FD] text-xs font-bold px-3 py-1 rounded-full">
-                Populaire
-              </span>
-              <div>
-                <h3 className="text-xl font-bold mb-1">Candidat</h3>
-                <p className="text-sm text-[#657895] mb-6">Accompagnement complet</p>
-                <div className="border-t border-[#D8E2F0] pt-6">
-                  <p className="text-xs text-[#657895]">Détails de l'offre à définir</p>
-                </div>
-              </div>
-              <button
-                onClick={() => navigateTo('signup')}
-                className="mt-8 w-full py-2.5 px-4 rounded-xl bg-[#142F59] text-white text-sm font-semibold hover:bg-[#19365F] transition"
-              >
-                Commencer
-              </button>
-            </div>
-
-            {/* Card 3: Professionnel */}
-            <div className="bg-white rounded-2xl p-8 text-[#142746] shadow-xl flex flex-col justify-between">
-              <div>
-                <h3 className="text-xl font-bold mb-1">Professionnel</h3>
-                <p className="text-sm text-[#657895] mb-6">Pour aller plus loin</p>
-                <div className="border-t border-[#D8E2F0] pt-6">
-                  <p className="text-xs text-[#657895]">Détails de l'offre à définir</p>
-                </div>
-              </div>
-              <button
-                onClick={() => navigateTo('signup')}
-                className="mt-8 w-full py-2.5 px-4 rounded-xl border border-[#D8E2F0] text-sm font-semibold hover:bg-gray-50 transition"
-              >
-                Sélectionner
-              </button>
-            </div>
-
-          </div>
-
         </div>
       </section>
 
       {/* FOOTER */}
-      <footer className="bg-white border-t border-[#D8E2F0] py-8 px-6 mt-auto">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#657895]">
-          <p>© 2026 Entretien Garanti. L'IA accompagne votre démarche, elle ne garantit aucun résultat.</p>
-          <div className="flex flex-wrap items-center gap-6">
-            <a href="#features" className="hover:text-[#142746] transition">À propos</a>
-            <a href="#features" className="hover:text-[#142746] transition">Fonctionnalités</a>
-            <a href="#features" className="hover:text-[#142746] transition">Contact</a>
-            <a href="#" className="hover:text-[#142746] transition">Politique de confidentialité</a>
-            <a href="#" className="hover:text-[#142746] transition">Conditions d'utilisation</a>
-          </div>
+      <footer className="bg-white border-t border-[#D8E2F0] py-6 px-6 mt-auto">
+        <div className="max-w-7xl mx-auto flex items-center justify-between text-xs text-[#657895]">
+          <span className="font-semibold text-[#142746]">{t.footerProject}</span>
+          <a
+            href="https://github.com/AsmaeAalikane/entretien-garanti"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 hover:text-[#142746] transition font-medium"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2C6.477 2 2 6.477 2 12c0 4.418 2.865 8.166 6.839 9.489.5.092.682-.217.682-.482 0-.237-.009-.868-.013-1.703-2.782.604-3.369-1.341-3.369-1.341-.454-1.154-1.11-1.462-1.11-1.462-.908-.62.069-.608.069-.608 1.003.07 1.531 1.03 1.531 1.03.892 1.529 2.341 1.087 2.91.831.092-.646.35-1.086.636-1.336-2.22-.253-4.555-1.11-4.555-4.943 0-1.091.39-1.984 1.029-2.683-.103-.253-.446-1.27.098-2.647 0 0 .84-.269 2.75 1.025A9.578 9.578 0 0 1 12 6.836c.85.004 1.705.115 2.504.337 1.909-1.294 2.747-1.025 2.747-1.025.546 1.377.202 2.394.1 2.647.64.699 1.028 1.592 1.028 2.683 0 3.842-2.339 4.687-4.566 4.935.359.309.678.919.678 1.852 0 1.336-.012 2.415-.012 2.743 0 .267.18.578.688.48C19.138 20.163 22 16.418 22 12c0-5.523-4.477-10-10-10z"/>
+            </svg>
+            {t.footerGithub}
+          </a>
+          <span>{t.footerCopyright}</span>
         </div>
       </footer>
 

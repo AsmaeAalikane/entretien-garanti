@@ -1,18 +1,56 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { emptyData, demoData } from '../data/initialData';
+
+// Ensure pure light theme is always active
+if (typeof document !== 'undefined') {
+  document.documentElement.classList.remove('dark');
+}
 
 const AppContext = createContext();
 
+// Session storage key
+const SESSION_KEY = 'eg_session';
+
 export const AppProvider = ({ children }) => {
+  // ── Restore session from sessionStorage on first load ──────────────────────
+  const getInitialSession = () => {
+    try {
+      const saved = sessionStorage.getItem(SESSION_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          currentPage: parsed.currentPage || 'home',
+          isAuthenticated: parsed.isAuthenticated || false,
+          userData: parsed.userData || emptyData.user,
+        };
+      }
+    } catch (_) {}
+    return { currentPage: 'home', isAuthenticated: false, userData: emptyData.user };
+  };
+
+  const initialSession = getInitialSession();
+
   // Navigation state
-  const [currentPage, setCurrentPage] = useState('home');
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  
+  const [currentPage, setCurrentPage] = useState(initialSession.currentPage);
+  const [isAuthenticated, setIsAuthenticated] = useState(initialSession.isAuthenticated);
+
+  // Page history stack for browser back-button support
+  const pageHistoryRef = useRef([]);
+
   // Mode toggle: allows switching between Initial/Empty (0 & blank as requested by user) and Demo (Screenshots data)
   const [isDemoMode, setIsDemoMode] = useState(false);
 
+  // Ensure light mode is always active
+  useEffect(() => {
+    document.documentElement.classList.remove('dark');
+  }, []);
+
+  // ── Language ────────────────────────────────────────────────────────────────
+  const [language, setLanguage] = useState('en'); // 'en' | 'fr'
+  const toggleLanguage = () => setLanguage(prev => prev === 'en' ? 'fr' : 'en');
+
   // Application Data States
-  const [userData, setUserData] = useState(emptyData.user);
+  const [userData, setUserData] = useState(initialSession.userData);
   const [kpis, setKpis] = useState(emptyData.kpis);
   const [chartData, setChartData] = useState(emptyData.chartData);
   const [applications, setApplications] = useState(emptyData.applications);
@@ -74,23 +112,57 @@ export const AppProvider = ({ children }) => {
       showNotification("Veuillez vous connecter pour accéder à cet espace.", "warning");
       return;
     }
+    // Push current page into our internal history stack
+    pageHistoryRef.current = [...pageHistoryRef.current, currentPage];
+    // Also push to browser history so the ← button fires popstate
+    window.history.pushState({ page }, '', '');
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // Handle browser back button (popstate)
+  useEffect(() => {
+    const handlePopState = () => {
+      const history = pageHistoryRef.current;
+      if (history.length > 0) {
+        const prevPage = history[history.length - 1];
+        pageHistoryRef.current = history.slice(0, -1);
+        setCurrentPage(prevPage);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Persist session to sessionStorage whenever auth state changes
+  useEffect(() => {
+    try {
+      if (isAuthenticated) {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          currentPage,
+          isAuthenticated,
+          userData,
+        }));
+      } else {
+        sessionStorage.removeItem(SESSION_KEY);
+      }
+    } catch (_) {}
+  }, [isAuthenticated, currentPage, userData]);
+
   const login = (email, password) => {
-    // Basic verification and demo account support
     setIsAuthenticated(true);
-    // If logging in with demo account or when empty, we can set user name
     if (!userData.name) {
       setUserData(prev => ({
         ...prev,
-        email: email || "salma.elmansouri@email.ma",
-        name: "Salma El Mansouri",
-        avatar: "/assets/salma_avatar.png"
+        email: email || "utilisateur@email.ma",
+        name: "",
+        avatar: ""
       }));
     }
     showNotification("Connexion réussie ! Bienvenue sur votre espace candidat.", "success");
+    pageHistoryRef.current = [];
+    window.history.pushState({ page: 'dashboard' }, '', '');
     setCurrentPage('dashboard');
   };
 
@@ -98,17 +170,21 @@ export const AppProvider = ({ children }) => {
     setIsAuthenticated(true);
     setUserData(prev => ({
       ...prev,
-      name: formData.fullName || "Salma El Mansouri",
-      email: formData.email || "salma.elmansouri@email.ma",
-      avatar: "/assets/salma_avatar.png"
+      name: formData.fullName || "",
+      email: formData.email || "",
+      avatar: ""
     }));
     showNotification("Compte créé avec succès ! Importez votre CV pour commencer.", "success");
+    pageHistoryRef.current = [];
+    window.history.pushState({ page: 'upload_cv' }, '', '');
     setCurrentPage('upload_cv');
   };
 
   const logout = () => {
     setIsAuthenticated(false);
+    pageHistoryRef.current = [];
     setCurrentPage('home');
+    sessionStorage.removeItem(SESSION_KEY);
     showNotification("Vous avez été déconnecté avec succès.", "info");
   };
 
@@ -199,6 +275,8 @@ ${userData.name || 'Salma El Mansouri'}`
         currentPage,
         isAuthenticated,
         isDemoMode,
+        language,
+        toggleLanguage,
         userData,
         kpis,
         chartData,

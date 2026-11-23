@@ -5,8 +5,8 @@ import { Sparkles, Eye, EyeOff, AlertCircle } from 'lucide-react';
 export default function SignInPage() {
   const { navigateTo, login } = useApp();
 
-  const [email, setEmail] = useState('salma.elmansouri@email.ma');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
@@ -62,15 +62,7 @@ export default function SignInPage() {
           </div>
         </div>
 
-        {/* White Testimonial Card matching screenshot */}
-        <div className="bg-white rounded-2xl p-6 text-[#142746] shadow-xl">
-          <p className="text-sm font-medium italic text-[#142746] leading-relaxed mb-3">
-            « Enfin un espace clair pour organiser ma recherche et relire chaque candidature. »
-          </p>
-          <p className="text-xs font-semibold text-[#657895]">
-            — Salma, analyste junior à Casablanca
-          </p>
-        </div>
+        {/* White Testimonial Card — removed */}
 
       </div>
 
@@ -118,11 +110,15 @@ export default function SignInPage() {
             <span>Continuer avec Google</span>
           </button>
 
-          <div className="relative flex items-center justify-center">
-            <div className="border-t border-[#D8E2F0] w-full"></div>
-            <span className="bg-white px-3 text-xs text-[#657895] uppercase font-medium tracking-wider relative">
-              ou avec votre email
-            </span>
+          <div className="relative my-4">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-[#D8E2F0]"></div>
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-3 text-[#657895] font-medium tracking-wider">
+                ou avec votre email
+              </span>
+            </div>
           </div>
 
           {error && (

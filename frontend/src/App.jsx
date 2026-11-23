@@ -21,7 +21,7 @@ export default function App() {
   // Public Screens
   if (currentPage === 'home') {
     return (
-      <div className="relative min-h-screen">
+      <div className="relative min-h-screen bg-[#F6F8FC]">
         <HomePage />
         {notification && <NotificationToast notification={notification} />}
       </div>
@@ -30,7 +30,7 @@ export default function App() {
 
   if (currentPage === 'signup') {
     return (
-      <div className="relative min-h-screen">
+      <div className="relative min-h-screen bg-[#F6F8FC]">
         <SignUpPage />
         {notification && <NotificationToast notification={notification} />}
       </div>
@@ -39,15 +39,15 @@ export default function App() {
 
   if (currentPage === 'login') {
     return (
-      <div className="relative min-h-screen">
+      <div className="relative min-h-screen bg-[#F6F8FC]">
         <SignInPage />
         {notification && <NotificationToast notification={notification} />}
       </div>
     );
   }
 
-  // Screens that explicitly display the Left Dark Navy Sidebar in screenshots (Dashboard, Profile)
-  const isSidebarPage = ['dashboard', 'profile'].includes(currentPage);
+  // All authenticated pages show the Sidebar
+  const isSidebarPage = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents'].includes(currentPage);
 
   return (
     <div className="flex min-h-screen bg-[#F6F8FC]">
