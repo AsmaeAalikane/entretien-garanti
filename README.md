@@ -18,7 +18,7 @@ entretien-garanti/
 │   └── README.md              ─── Documentation officielle et guide de prise en main
 │
 ├── 🧠 BACKEND (API & INTELLIGENCE ARTIFICIELLE)
-│   ├── Dockerfile             ─── Image Docker conteneurisée pour Python 3.11
+│   ├── Dockerfile             ─── Image Docker conteneurisée pour Python 3.12
 │   ├── requirements.txt       ─── Dépendances (FastAPI, SQLAlchemy, spaCy, scikit-learn...)
 │   │
 │   ├── 📁 app/                ─── Code source de l'application FastAPI
@@ -40,23 +40,10 @@ entretien-garanti/
 │   │
 │   └── 🧪 tests/              ─── Tests automatisés unitaires et d'intégration (Pytest)
 │
-<<<<<<< HEAD
-├── frontend/                     # Interface utilisateur (React / Vue / Streamlit)
-│
-├── docker-compose.yml            # Orchestration des conteneurs (Backend, DB, etc.)
-├
-├── .env.example                  # Modèle de configuration des variables
-├── .gitignore                    # Fichiers exclus du contrôle de version
-└── README.md                     # Documentation du projet
-=======
 └── 💻 FRONTEND (INTERFACE UTILISATEUR)
-    └── 🎨 frontend/           ─── Interface graphique interactive (React / Vue / Streamlit)
+    └── frontend/              ─── Interface graphique interactive
 ```
->>>>>>> bdfdfe3 (Tester connexion fastapi et postgresql)
 
-
-<<<<<<< HEAD
-=======
 ## 🧭 Rôles par Pôle de Compétences
 
 | Pôle | Dossiers concernés | Missions principales |
@@ -72,24 +59,51 @@ entretien-garanti/
 
 ## 🚀 Démarrage Rapide
 
+Si le fichier `.env` n'existe pas, créez-le à partir de `.env.example`, puis remplacez `SECRET_KEY` et les identifiants PostgreSQL par des valeurs locales. Ne partagez pas et ne versionnez pas `.env`.
+
 ### Option A — Avec Docker Compose (Recommandé)
 ```bash
 docker compose up --build
 ```
-* **API Swagger** : [http://localhost:8000/docs](http://localhost:8000/docs)  
-* **API Redoc** : [http://localhost:8000/redoc](http://localhost:8000/redoc)
+- Vérification de l'API : [http://localhost:8000/health](http://localhost:8000/health) — réponse attendue : `{"status":"ok"}`
+- Documentation Swagger : [http://localhost:8000/docs](http://localhost:8000/docs)
+- Documentation Redoc : [http://localhost:8000/redoc](http://localhost:8000/redoc)
+
+L'URL `DATABASE_URL` du fichier `.env` doit utiliser le nom de service `db` et le port `5432` dans Docker.
+
+### Vérifier l'authentification
+
+Dans Swagger :
+
+1. Appelez `POST /api/v1/auth/register` avec un e-mail et un mot de passe d'au moins 8 caractères :
+   ```json
+   {
+     "email": "test@example.com",
+     "password": "motdepasse123",
+     "full_name": "Test"
+   }
+   ```
+   La réponse attendue est `201 Created`.
+2. Appelez `POST /api/v1/auth/login` avec le formulaire `username` et `password`. Utilisez l'e-mail comme `username`; la réponse contient `access_token`.
+3. Cliquez sur **Authorize**, renseignez les identifiants OAuth2 ou le jeton reçu, puis appelez `GET /api/v1/auth/me`. La réponse doit contenir l'e-mail inscrit.
 
 ### Option B — En Local
 ```bash
-# 1. Environnement virtuel
+# 1. Démarrer PostgreSQL avec Docker
+docker compose up -d db
+
+# 2. Environnement virtuel
 python -m venv venv
 venv\Scripts\activate      # Windows
 
-# 2. Dépendances
+# 3. Dépendances
 pip install -r backend/requirements.txt
 
-# 3. Lancer l'API
+# 4. Configurer DATABASE_URL pour l'accès depuis Windows, avec localhost:5433
+#    et les mêmes identifiants que POSTGRES_USER / POSTGRES_PASSWORD.
+$env:DATABASE_URL = "postgresql+psycopg2://admin:ChangeMoi_12345@localhost:5433/entretien_garanti"
+
+# 5. Lancer l'API depuis la racine du projet
 cd backend
 uvicorn app.main:app --reload
 ```
->>>>>>> bdfdfe3 (Tester connexion fastapi et postgresql)

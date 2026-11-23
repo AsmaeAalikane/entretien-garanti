@@ -9,6 +9,7 @@ uvicorn[standard]>=0.28.0
 # 2. VALIDATION ET CONFIGURATION
 # ==========================================
 pydantic>=2.6.0
+email-validator>=2.1.0
 pydantic-settings>=2.2.0
 python-dotenv>=1.0.1
 
@@ -23,7 +24,7 @@ alembic>=1.13.1
 # 4. AUTHENTIFICATION ET SECURITE
 # ==========================================
 python-jose[cryptography]>=3.3.0
-passlib[bcrypt]>=1.7.4
+bcrypt>=4.1
 python-multipart>=0.0.9
 
 # ==========================================
