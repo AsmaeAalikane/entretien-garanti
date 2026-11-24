@@ -1,50 +1,28 @@
-"""Point d'entrée de l'API Entretien Garanti."""
-
-import asyncio
-import logging
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi.middleware.cors import CORSMiddleware
 
-from app.database.connection import engine
-from app.database.init_db import init_db
+from app.database.session import Base, engine
+from app.models import user  # noqa: F401  (enregistre le modèle avant create_all)
+from app.routers import auth
 
-logger = logging.getLogger(__name__)
+# Provisoire : création des tables au démarrage.
+# Sera remplacé par les migrations Alembic (travail de E3).
+Base.metadata.create_all(bind=engine)
 
+app = FastAPI(title="Entretien Garanti API", version="0.1.0")
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Attend PostgreSQL puis initialise les tables et les formules."""
-    for tentative in range(1, 11):
-        try:
-            with engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-            init_db()
-            break
-        except SQLAlchemyError:
-            if tentative == 10:
-                logger.exception("Impossible d'initialiser la base après 10 tentatives.")
-                raise
-            logger.warning(
-                "Base de données indisponible (tentative %s/10), nouvel essai dans 2 s.",
-                tentative,
-            )
-            await asyncio.sleep(2)
-    yield
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://localhost:8501"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+API_PREFIX = "/api/v1"
+app.include_router(auth.router, prefix=API_PREFIX)
 
 
-app = FastAPI(lifespan=lifespan)
-
-
-@app.get("/")
-def root():
-    return {"message": "API entretien-garanti OK"}
-
-
-@app.get("/health/db")
-def health_db():
-    with engine.connect() as conn:
-        result = conn.execute(text("SELECT 1"))
-        return {"db": "ok", "result": result.scalar()}
+@app.get("/health", tags=["Santé"])
+def health():
+    return {"status": "ok"}
