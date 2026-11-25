@@ -27,10 +27,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex-1 bg-[#F6F8FC] min-h-screen flex flex-col">
-      <TopHeader 
-        dateSubtitle="Samedi 21 novembre"
-        title={`Bonjour ${userData.name ? userData.name.split(' ')[0] : 'Salma'}, bienvenue sur votre espace candidat !`}
-      />
+      <TopHeader />
 
       <div className="p-8 space-y-8 max-w-7xl mx-auto w-full">
 
