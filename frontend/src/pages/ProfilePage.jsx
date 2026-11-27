@@ -28,11 +28,20 @@ export default function ProfilePage() {
     skills: userData.skills || [],
     experiences: userData.experiences || [],
     preferences: userData.preferences || {
-      contract: 'CDI ou stage',
-      location: 'Casablanca, Rabat',
-      mode: 'hybride'
+      contract: '',
+      location: '',
+      mode: ''
     }
   });
+
+  // Synchroniser avec les données réelles de l'utilisateur authentifié
+  React.useEffect(() => {
+    setFormData(prev => ({
+      ...prev,
+      name: userData.name || prev.name,
+      email: userData.email || prev.email,
+    }));
+  }, [userData.name, userData.email]);
 
   const [newSkill, setNewSkill] = useState('');
   const [showAddExp, setShowAddExp] = useState(false);

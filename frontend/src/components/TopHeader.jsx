@@ -3,11 +3,25 @@ import { useApp } from '../context/AppContext';
 import { Bell, Sparkles } from 'lucide-react';
 
 export default function TopHeader({ 
-  dateSubtitle = "Samedi 21 novembre", 
-  title = "Bonjour Salma, bienvenue sur votre espace candidat !",
+  dateSubtitle = null, 
+  title = null,
   breadcrumb = null
 }) {
-  const { userData, navigateTo, notification } = useApp();
+  const { userData, navigateTo, notification, language } = useApp();
+
+  const formattedDate = dateSubtitle || (language === 'en' 
+    ? new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+    : new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
+
+  const defaultTitle = userData.name 
+    ? (language === 'en' 
+        ? `Hello ${userData.name.split(' ')[0]}, welcome to your candidate portal!` 
+        : `Bonjour ${userData.name.split(' ')[0]}, bienvenue sur votre espace candidat !`)
+    : (language === 'en' 
+        ? "Welcome to your candidate portal!" 
+        : "Bienvenue sur votre espace candidat !");
+
+  const displayTitle = title || defaultTitle;
 
   return (
     <header className="h-20 bg-white/80 backdrop-blur-sm border-b border-[#D8E2F0] px-8 flex items-center justify-between sticky top-0 z-30">
@@ -19,12 +33,12 @@ export default function TopHeader({
             {breadcrumb}
           </p>
         ) : (
-          <p className="text-xs font-medium text-[#657895] mb-0.5">
-            {dateSubtitle}
+          <p className="text-xs font-medium text-[#657895] mb-0.5 capitalize">
+            {formattedDate}
           </p>
         )}
         <h2 className="text-lg md:text-xl font-bold text-[#142746] tracking-tight">
-          {title}
+          {displayTitle}
         </h2>
       </div>
 
@@ -47,18 +61,17 @@ export default function TopHeader({
           title="Voir mon profil"
         >
           <img 
-            src={userData.avatar || "/assets/salma_avatar.png"} 
+            src={userData.avatar || "/assets/avatar.png"} 
             alt={userData.name || "Candidat"} 
             className="w-10 h-10 rounded-full object-cover border border-[#D8E2F0]"
             onError={(e) => {
               e.target.onerror = null;
-              e.target.src = "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80";
+              e.target.src = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80";
             }}
           />
         </div>
 
       </div>
-
     </header>
   );
 }
