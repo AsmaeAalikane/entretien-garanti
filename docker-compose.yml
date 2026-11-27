@@ -1,10 +1,12 @@
 services:
   backend:
+    image: ghcr.io/asmaeaalikane/entretien-garanti-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: entretien_garanti_backend
     restart: always
+    shm_size: "1gb"
     ports:
       - "8000:8000"
     volumes:
@@ -14,6 +16,9 @@ services:
       - SECRET_KEY=${SECRET_KEY:-default_secret_key_change_me}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - LINKEDIN_LI_AT=${LINKEDIN_LI_AT:-}
+      - LINKEDIN_JSESSION=${LINKEDIN_JSESSION:-}
+      - SCRAPER_PROXY=${SCRAPER_PROXY:-}
     depends_on:
       - db
 

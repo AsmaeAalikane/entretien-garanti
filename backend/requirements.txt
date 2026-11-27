@@ -23,6 +23,9 @@ numpy>=1.26.4
 # Collecte & Scraping / Requêtes
 requests>=2.31.0
 beautifulsoup4>=4.12.3
+lxml>=5.0.0
+camoufox[geoip]>=0.4.0
+playwright>=1.40.0
 httpx>=0.27.0
 # Génération de documents
 reportlab>=4.1.0
