@@ -4,7 +4,7 @@ Sert à : résumer la partie IA en 11 lignes et lister tous les fichiers de ce d
 
 ## En bref
 
-1. L'IA lit le texte d'un CV et le range dans un JSON fixe : `ProfilCV` ([schemas-json.md](schemas-json.md)).
+1. L'IA lit le texte d'un CV et le range dans un JSON fixe : `ProfilCV` ([schemas-json.md](schemas-json.md)), stocké dans l'enveloppe `ParsedCVSchema` (champ `profil`).
 2. Le LLM recopie : il n'invente rien et ne calcule rien. Le code calcule les scores et les durées.
 3. Par défaut, le modèle tourne en local avec Ollama (`qwen3.5:4b`) : c'est privé, mais lent ([choix-llm.md](choix-llm.md)).
 4. Gemini est rapide, mais **réservé aux CV fictifs**.
@@ -32,6 +32,7 @@ Sert à : résumer la partie IA en 11 lignes et lister tous les fichiers de ce d
 | [benchmark/verifier_schema_cv.py](benchmark/verifier_schema_cv.py) | 24 vérifications sans modèle | prêt |
 | [benchmark/verifier_v2.py](benchmark/verifier_v2.py) | 40 vérifications sans modèle : prompt v2, contrôles, pays, `llm_client` | prêt |
 | [benchmark/verifier_matching.py](benchmark/verifier_matching.py) | 44 vérifications du matching, sans LLM ni réseau, et mesures de durée | prêt |
+| [benchmark/verifier_enveloppe.py](benchmark/verifier_enveloppe.py) | 22 vérifications de l'enveloppe ParsedCVSchema + ProfilCV, alignée avec la table `profils`, sans base ni réseau | prêt |
 | [benchmark/verifier_pseudonymisation.py](benchmark/verifier_pseudonymisation.py) | 31 vérifications de la pseudonymisation avant l'appel au LLM (Ollama et Gemini), sans modèle ni réseau | prêt |
 | [benchmark/offres_fictives.json](benchmark/offres_fictives.json) | 8 offres fictives au format `NormalizedOffer` (4 FR, 4 EN) | prêt |
 | [benchmark/exemples/cv1_sortie_reference.json](benchmark/exemples/cv1_sortie_reference.json) | Sortie attendue du CV 1, écrite à la main | prêt |

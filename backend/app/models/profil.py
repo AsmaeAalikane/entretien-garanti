@@ -11,7 +11,11 @@ from app.database.base import Base
 
 
 class Profil(Base):
-    """Données structurées et texte nettoyé du CV."""
+    """Données structurées et texte nettoyé du CV.
+
+    Mêmes champs que ParsedCVSchema (app/nlp/schemas/cv_schema.py) : l'enveloppe technique,
+    et ``profil`` = le contenu du CV au format ProfilCV (app/schemas/cv.py), en JSONB.
+    """
 
     __tablename__ = "profils"
     __table_args__ = (
@@ -30,13 +34,7 @@ class Profil(Base):
     statut_parsing: Mapped[str | None] = mapped_column(String(50))
     erreur: Mapped[str | None] = mapped_column(Text)
     metadata_ingestion: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    identite_contact: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    resume_profil: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    competences: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
-    experiences: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
-    formations: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
-    projets: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
-    certifications: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    profil: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     texte_brut_nettoye: Mapped[str | None] = mapped_column(Text)
     date_mise_a_jour: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=func.now(), onupdate=func.now()

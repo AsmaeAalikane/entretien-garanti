@@ -46,7 +46,8 @@ GEMINI_API_KEY=
 - [ ] L'offre normalisée aura-t-elle : titre, entreprise, ville, type de contrat (même liste que le profil si possible), description, compétences demandées ?
 - [ ] Peut-on garder un seul schéma de profil, `ProfilCV`, rempli via `llm_client` ? `cv_analyzer.py` remplit des valeurs fixes (langues « Français, Anglais », formation, nom « Candidat ») et déduit `domain`.
 - [ ] Le parseur peut-il lire séparément les colonnes d'un CV à deux colonnes ? Dans un test, 7 technologies ont été attribuées au mauvais poste.
-- [ ] Matching (Charaf) : garde-t-on un seul schéma de CV (`ProfilCV` ou `ParsedCVSchema`), ou E4 écrit-il un convertisseur ? Les compétences des offres peuvent-elles être normalisées à la collecte (« Apache Spark » / « Spark »), et la ville laissée vide au lieu de « Casablanca » quand elle est inconnue ?
+- [x] Matching (Charaf) : un seul schéma de CV ? **Décidé (2026-11-28, avec Charaf et Asmaé)** : `ParsedCVSchema` est l'enveloppe et contient `profil: ProfilCV` ; la table `profils` a une colonne `profil` (branche `schema-enveloppe`).
+- [ ] Matching (Charaf) : les compétences des offres peuvent-elles être normalisées à la collecte (« Apache Spark » / « Spark »), et la ville laissée vide au lieu de « Casablanca » quand elle est inconnue ?
 
 ## E6 : Qualité & Sécurité
 

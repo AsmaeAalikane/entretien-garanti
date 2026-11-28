@@ -9,22 +9,20 @@ from sqlalchemy.orm import Session
 
 from app.models import Candidature, MatchingResultat, Profil
 
+# Champs JSONB de ParsedCVSchema (app/nlp/schemas/cv_schema.py) : métadonnées et profil (ProfilCV).
 CHAMPS_JSONB_PROFIL = (
     "metadata_ingestion",
-    "identite_contact",
-    "resume_profil",
-    "competences",
-    "experiences",
-    "formations",
-    "projets",
-    "certifications",
+    "profil",
 )
 
 
 def remplacer_donnees_profil(
     db: Session, profil: Profil, donnees: Mapping[str, Any]
 ) -> Profil:
-    """Remplace les champs JSONB et invalide les matchings non associés à une candidature."""
+    """Remplace les champs JSONB et invalide les matchings non associés à une candidature.
+
+    ``donnees`` : un ParsedCVSchema en dictionnaire, ex. ``cv.model_dump(mode="json")``.
+    """
     for champ in CHAMPS_JSONB_PROFIL:
         setattr(profil, champ, donnees.get(champ))
     profil.date_mise_a_jour = datetime.now()

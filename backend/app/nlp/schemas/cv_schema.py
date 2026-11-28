@@ -1,30 +1,28 @@
-from typing import List, Optional, Union
+"""Schéma du CV analysé, tel qu'il est stocké : une enveloppe technique autour du profil.
+
+Deux parties :
+- l'enveloppe, remplie par le code (ingestion et API) : identifiants, statut, métadonnées
+  du fichier, texte nettoyé ;
+- le contenu du CV, ``profil`` : un ``ProfilCV`` (app/schemas/cv.py), rempli par le LLM puis
+  vérifié par les contrôles anti-invention. Le contenu n'est décrit qu'à cet endroit.
+
+Le LLM ne reçoit jamais l'enveloppe : il ne peut donc ni connaître ni inventer cv_id,
+user_id ou les métadonnées du fichier.
+Table correspondante : ``profils`` (app/models/profil.py), mêmes noms de champs, sauf
+user_id -> id_utilisateur. Documentation : docs/SPECIFICATIONS_PARSEUR_CV.md.
+"""
+
+from typing import List, Literal, Optional, Union
 from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
+
+from app.schemas.cv import ProfilCV
+
+# Mêmes valeurs que la contrainte ck_profils_statut_parsing de la table profils.
+StatutParsing = Literal["SUCCES", "SUCCES_AVEC_AVERTISSEMENTS", "ECHEC"]
 
 
-# --- 1. Bloc Liens & Identité ---
-class LiensContact(BaseModel):
-    """Liens professionnels du candidat"""
-    linkedin: Optional[str] = None
-    github: Optional[str] = None
-    portfolio: Optional[str] = None
-
-
-class IdentiteContact(BaseModel):
-    """Informations personnelles et coordonnées"""
-    nom_complet: Optional[str] = None
-    prenom: Optional[str] = None
-    nom: Optional[str] = None
-    email: Optional[str] = None
-    telephone: Optional[str] = None
-    ville: Optional[str] = None
-    pays: Optional[str] = "Maroc"
-    mobilite: List[str] = Field(default_factory=list)
-    liens: LiensContact = Field(default_factory=LiensContact)
-
-
-# --- 2. Bloc Métadonnées d'Ingestion ---
+# --- Bloc Métadonnées d'Ingestion ---
 class MetadataIngestion(BaseModel):
     """Métadonnées techniques sur l'extraction du document"""
     nom_fichier_original: str
@@ -45,99 +43,33 @@ class MetadataIngestion(BaseModel):
     avertissements: List[str] = Field(default_factory=list)
 
 
-# --- 3. Bloc Résumé Profil ---
-class ResumeProfil(BaseModel):
-    """Synthèse du profil candidat"""
-    titre_cible: Optional[str] = None
-    accroche: Optional[str] = None
-    annees_experience_estimees: Optional[float] = 0.0
-
-
-# --- 4. Bloc Compétences & Langues ---
-class LangueItem(BaseModel):
-    """Langues maîtrisées et niveaux"""
-    langue: str
-    niveau: str  # 'Natif', 'Courant', 'Professionnel', 'Intermédiaire', 'Notions'
-
-
-class Competences(BaseModel):
-    """Compétences pour le moteur de matching"""
-    techniques_hard_skills: List[str] = Field(default_factory=list)
-    outils_plateformes: List[str] = Field(default_factory=list)
-    soft_skills: List[str] = Field(default_factory=list)
-    langues: List[LangueItem] = Field(default_factory=list)
-
-
-# --- 5. Bloc Expériences Professionnelles ---
-class ExperienceItem(BaseModel):
-    """Expériences professionnelles"""
-    poste: str
-    entreprise: Optional[str] = None
-    secteur: Optional[str] = None
-    ville: Optional[str] = None
-    date_debut: Optional[str] = None  # Format 'YYYY-MM'
-    date_fin: Optional[str] = None
-    en_cours: bool = False
-    missions: List[str] = Field(default_factory=list)
-    technologies_utilisees: List[str] = Field(default_factory=list)
-
-
-# Alias rétrocompatible pour le code existant
-Experience = ExperienceItem
-
-
-# --- 6. Bloc Formations Académiques ---
-class FormationItem(BaseModel):
-    """Formation ou diplôme académique"""
-    diplome: str
-    etablissement: Optional[str] = None
-    ville: Optional[str] = None
-    date_debut: Optional[str] = None
-    date_fin: Optional[str] = None
-    en_cours: bool = False
-    mention: Optional[str] = None
-
-
-# --- 7. Blocs Projets & Certifications ---
-class ProjetItem(BaseModel):
-    """Projet technique significatif."""
-    titre: str
-    contexte: Optional[str] = None  # 'Projet académique', 'Projet personnel'
-    description: Optional[str] = None
-    technologies: List[str] = Field(default_factory=list)
-
-
-class CertificationItem(BaseModel):
-    """Certification professionnelle obtenue."""
-    intitule: str
-    organisme: Optional[str] = None
-    date_obtention: Optional[str] = None
-
-
-# --- 8. Modèle Racine du CV Parsé ---
+# --- Modèle Racine du CV Parsé (enveloppe) ---
 class ParsedCVSchema(BaseModel):
     """
-    Structure complète du CV après extraction et validation.
+    CV analysé : enveloppe technique + contenu (``profil``).
     Utilisé par le parseur, la persistance SQL et le matching IA.
     """
     cv_id: str = Field(..., description="Identifiant unique du CV")
     user_id: str = Field(..., description="Identifiant du compte utilisateur")
-    statut_parsing: str = Field(..., description="'SUCCES' | 'SUCCES_AVEC_AVERTISSEMENTS' | 'ERREUR'")
+    statut_parsing: StatutParsing = Field(
+        ..., description="'SUCCES' | 'SUCCES_AVEC_AVERTISSEMENTS' | 'ECHEC'")
     erreur: Optional[str] = None
 
     metadata_ingestion: MetadataIngestion
-    identite_contact: IdentiteContact
-    resume_profil: ResumeProfil
-    competences: Competences
-    experiences: List[ExperienceItem] = Field(default_factory=list)
-    formations: List[FormationItem] = Field(default_factory=list)
-    projets: List[ProjetItem] = Field(default_factory=list)
-    certifications: List[CertificationItem] = Field(default_factory=list)
+    profil: Optional[ProfilCV] = Field(
+        None, description="Contenu du CV (ProfilCV), rempli par le LLM ; null seulement si ECHEC")
 
     texte_brut_nettoye: str
 
     model_config = ConfigDict(populate_by_name=True)
 
+    @model_validator(mode="after")
+    def _verifier_profil_selon_statut(self) -> "ParsedCVSchema":
+        """Un CV analysé avec succès a toujours un profil."""
+        if self.statut_parsing != "ECHEC" and self.profil is None:
+            raise ValueError("statut SUCCES ou SUCCES_AVEC_AVERTISSEMENTS : le profil est obligatoire")
+        return self
 
-# Alias rétrocompatible pour profile_validator.py et cv_analyzer.py
+
+# Alias rétrocompatible pour profile_validator.py
 CandidateProfile = ParsedCVSchema
