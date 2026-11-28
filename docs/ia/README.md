@@ -31,7 +31,7 @@ Sert à : résumer la partie IA en 11 lignes et lister tous les fichiers de ce d
 | [benchmark/benchmark_cv.py](benchmark/benchmark_cv.py) | Script de mesure des modèles Ollama | prêt |
 | [benchmark/verifier_schema_cv.py](benchmark/verifier_schema_cv.py) | 24 vérifications sans modèle | prêt |
 | [benchmark/verifier_v2.py](benchmark/verifier_v2.py) | 40 vérifications sans modèle : prompt v2, contrôles, pays, `llm_client` | prêt |
-| [benchmark/verifier_matching.py](benchmark/verifier_matching.py) | 41 vérifications du matching, sans LLM ni réseau, et mesures de durée | prêt |
+| [benchmark/verifier_matching.py](benchmark/verifier_matching.py) | 44 vérifications du matching, sans LLM ni réseau, et mesures de durée | prêt |
 | [benchmark/verifier_pseudonymisation.py](benchmark/verifier_pseudonymisation.py) | 31 vérifications de la pseudonymisation avant l'appel au LLM (Ollama et Gemini), sans modèle ni réseau | prêt |
 | [benchmark/offres_fictives.json](benchmark/offres_fictives.json) | 8 offres fictives au format `NormalizedOffer` (4 FR, 4 EN) | prêt |
 | [benchmark/exemples/cv1_sortie_reference.json](benchmark/exemples/cv1_sortie_reference.json) | Sortie attendue du CV 1, écrite à la main | prêt |

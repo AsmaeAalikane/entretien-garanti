@@ -79,6 +79,14 @@ def ligne_base(offre: NormalizedOffer, identifiant: int) -> SimpleNamespace:
                            ville=offre.ville, mode_travail=offre.mode_travail)
 
 
+def dict_collecteur(offre: NormalizedOffer, reference: str) -> dict:
+    """La même offre, comme un dictionnaire du collecteur : noms de la base, pas d'id_offre."""
+    return {"source": offre.source, "reference_externe": reference, "titre": offre.titre_poste,
+            "entreprise": offre.nom_entreprise, "ville": offre.ville, "description": offre.description_texte,
+            "competences_demandees": list(offre.competences_exigees),
+            "mode_travail": "Remote" if offre.mode_travail == "teletravail" else "Hybride"}
+
+
 def explication_sans_invention(res: ResultatMatching, offre) -> bool:
     """Vrai si l'explication = mots du gabarit + faits du résultat et de l'offre, rien d'autre."""
     texte = res.explication
@@ -131,6 +139,9 @@ def verifications_sans_modele(offres, profils) -> None:
              mt.texte_offre(ligne_base(o, 12)) == mt.texte_offre(o.model_copy(update={"competences_souhaitees": []})))
     jsonb = SimpleNamespace(titre="Analyste", competences_demandees={"obligatoires": ["Python", "SQL"], "outil": "Git"})
     verifier("competences_demandees en objet JSON (JSONB) : aplaties", mt._liste(jsonb, "exigees") == ["Python", "SQL", "Git"])
+    d = dict_collecteur(o, "REK-DEMO-1")
+    verifier("offre en dictionnaire (collecteur) : même texte qu'en objet, identifiant = reference_externe",
+             mt.texte_offre(d) == mt.texte_offre(ligne_base(o, 12)) and mt._champ(d, "identifiant") == "REK-DEMO-1")
     entier = ResultatMatching(offre_id=12, score=1, explication="x").offre_id
     texte = ResultatMatching(offre_id="DEMO-FR-001", score=1, explication="x").offre_id
     verifier("schéma : offre_id entier reste entier, texte reste texte",
@@ -253,6 +264,14 @@ def verifications_avec_modele(offres, domaines, profils) -> dict[str, float]:
                  == (res_norm[offres[r.offre_id - 1].id_offre].score,
                      res_norm[offres[r.offre_id - 1].id_offre].competences_communes,
                      res_norm[offres[r.offre_id - 1].id_offre].competences_manquantes) for r in res_base))
+
+    # 9 ter. Offres en dictionnaires (collecteur) : mêmes résultats, « Remote » = télétravail.
+    res_dict = {r.offre_id: r for r in mt.calculer_matching(
+        profils["cv1_reference"], [dict_collecteur(o, f"REF-{i + 1}") for i, o in enumerate(offres)])}
+    verifier("dictionnaires du collecteur : mêmes scores qu'au format base, identifiants = reference_externe",
+             len(res_dict) == 8 and all(res_dict[f"REF-{r.offre_id}"].score == r.score for r in res_base))
+    verifier("mode « Remote » du collecteur : explication « télétravail »",
+             "télétravail" in res_dict["REF-8"].explication and "télétravail" not in res_dict["REF-1"].explication)
 
     # 10. Cache.
     mt.vider_cache()

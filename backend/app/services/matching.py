@@ -9,9 +9,10 @@
 4. compétences communes et manquantes, ville et explication : calculées par le code seul,
    à partir des champs du profil et de l'offre.
 
-Les offres sont lues par attribut, sous deux formats : ``NormalizedOffer`` (E5) et la
-table ``offres`` de la base (``titre``, ``description``, ``competences_demandees``), voir
-``CHAMPS_OFFRE``. ``id_offre`` peut être un texte ou un entier : il est recopié tel quel.
+Une offre peut être un objet (``NormalizedOffer``, ligne de la base) ou un dictionnaire
+(sortie du collecteur), sous deux jeux de noms : ``NormalizedOffer`` et la table ``offres``
+(``titre``, ``description``, ``competences_demandees``), voir ``CHAMPS_OFFRE``.
+L'identifiant est ``id_offre`` (texte ou entier, recopié tel quel), sinon ``reference_externe``.
 Documentation : docs/ia/matching.md.
 """
 
@@ -21,6 +22,7 @@ import hashlib
 import logging
 import re
 import time
+from collections.abc import Mapping
 from typing import Any, Iterable, Optional, Union
 
 from app.schemas.cv import ProfilCV
@@ -71,11 +73,17 @@ _SYMBOLES = ((re.compile(r"c\+\+", re.I), " cpp "), (re.compile(r"c#", re.I), " 
 
 # Noms d'un même champ d'offre : NormalizedOffer (E5) d'abord, puis table « offres » (base).
 CHAMPS_OFFRE = {
+    "identifiant": ("id_offre", "reference_externe"),
     "titre": ("titre_poste", "titre"),
     "description": ("description_texte", "description"),
     "exigees": ("competences_exigees", "competences_demandees"),
     "souhaitees": ("competences_souhaitees",),
+    "ville": ("ville",),
+    "mode": ("mode_travail",),
 }
+
+# Valeurs de mode_travail qui signifient « à distance » : NormalizedOffer et collecteur (normalisées).
+MODES_A_DISTANCE = ("teletravail", "remote")
 
 _LONGUEUR_MAX_COMPETENCE = 5  # en mots
 
@@ -131,7 +139,7 @@ def texte_profil(profil: Union[ProfilCV, str]) -> str:
 def _champ(offre: Any, cle: str) -> Any:
     """Première valeur non vide parmi les noms possibles du champ (voir CHAMPS_OFFRE)."""
     for nom in CHAMPS_OFFRE[cle]:
-        valeur = getattr(offre, nom, None)
+        valeur = offre.get(nom) if isinstance(offre, Mapping) else getattr(offre, nom, None)
         if valeur not in (None, "", [], {}):
             return valeur
     return None
@@ -205,7 +213,7 @@ def _repartir(noms: list[str], cles: set[str]) -> tuple[list[str], list[str]]:
 
 def _ville_correspond(profil: Union[ProfilCV, str], offre: Any) -> Optional[bool]:
     """Vrai/faux si la ville de l'offre et celle du profil sont connues, sinon None."""
-    ville = getattr(offre, "ville", None)
+    ville = _texte(offre, "ville")
     if not ville or not cle_competence(ville):
         return None
     if isinstance(profil, str):
@@ -285,18 +293,18 @@ def _explication(offre: Any, score: int, communes: list[str], manquantes: list[s
         phrases.append(f"Compétences exigées absentes de votre profil : {', '.join(manquantes)}.")
     if souhaitees:
         phrases.append(f"Compétences souhaitées que vous avez : {', '.join(souhaitees)}.")
-    ville = (getattr(offre, "ville", None) or "").strip()
+    ville = _texte(offre, "ville")
     if ville_ok is True:
         phrases.append(f"Le poste est à {ville}, ce qui correspond à votre ville ou à votre mobilité.")
     elif ville_ok is False:
         phrases.append(f"Le poste est à {ville}, hors de votre ville et de votre mobilité.")
-    if getattr(offre, "mode_travail", None) == "teletravail":
+    if normaliser(_texte(offre, "mode")).strip() in MODES_A_DISTANCE:
         phrases.append("Le poste est en télétravail.")
     return " ".join(phrases)
 
 
 def _resultat_vide(offre: Any, explication: str) -> ResultatMatching:
-    return ResultatMatching(offre_id=getattr(offre, "id_offre", None), score=0, cosinus=None,
+    return ResultatMatching(offre_id=_champ(offre, "identifiant"), score=0, cosinus=None,
                             explication=explication)
 
 
@@ -337,7 +345,7 @@ def calculer_matching(profil: Union[ProfilCV, str], offres: Iterable[Any]) -> li
         ville_ok = _ville_correspond(profil, offre)
         score = score_depuis_cosinus(cosinus[i])
         resultats.append(ResultatMatching(
-            offre_id=getattr(offre, "id_offre", None), score=score, cosinus=round(cosinus[i], 4),
+            offre_id=_champ(offre, "identifiant"), score=score, cosinus=round(cosinus[i], 4),
             competences_communes=communes, competences_manquantes=manquantes,
             competences_souhaitees_communes=souhaitees, ville_correspond=ville_ok,
             explication=_explication(offre, score, communes, manquantes, souhaitees,

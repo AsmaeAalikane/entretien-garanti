@@ -1,6 +1,6 @@
 # Matching CV / offres (rôle E4)
 
-Sert à : expliquer comment le score de compatibilité est calculé. Pour : E1 (appel), E2 (affichage), E3 (stockage), E5, E6. Version 1.1 (offres au format de la base, id entier), 2026-11-22. Code : `backend/app/services/matching.py`, résultat : `backend/app/schemas/matching.py`.
+Sert à : expliquer comment le score de compatibilité est calculé. Pour : E1 (appel), E2 (affichage), E3 (stockage), E5, E6. Version 1.2 (offres en dictionnaires du collecteur), 2026-11-28. Code : `backend/app/services/matching.py`, résultat : `backend/app/schemas/matching.py`.
 
 ## Comment ça marche
 
@@ -48,7 +48,7 @@ lignes = [{**r.model_dump(), "cv_id": cv_id} for r in resultats]   # cv_id ajout
 
 ## Schéma d'offre utilisé
 
-Deux formats, lus par attribut (`CHAMPS_OFFRE` dans `matching.py`) ; aucun des deux n'est modifié :
+Une offre peut être un objet ou un dictionnaire (sortie du collecteur E5), avec l'un des deux jeux de noms (`CHAMPS_OFFRE` dans `matching.py`) ; aucun schéma n'est modifié :
 
 | Donnée | `NormalizedOffer` (E5) | Table `offres` (base) |
 |---|---|---|
@@ -57,4 +57,4 @@ Deux formats, lus par attribut (`CHAMPS_OFFRE` dans `matching.py`) ; aucun des d
 | Compétences exigées | `competences_exigees` | `competences_demandees` |
 | Compétences souhaitées | `competences_souhaitees` | (absent) |
 
-`id_offre`, `ville` et `mode_travail` ont le même nom. `offre_id` est recopié tel quel : texte (`DEMO-FR-001`) ou entier (`12`). L'import de `offer_schema.py` ne charge pas le parseur. Vérifications : `python docs/ia/benchmark/verifier_matching.py` (41 vérifications ; 18 seulement si `sentence-transformers` est absent).
+`ville` et `mode_travail` ont le même nom (« teletravail » et « Remote » valent « à distance »). `offre_id` = `id_offre` recopié tel quel (texte ou entier), sinon `reference_externe` (offres du collecteur). L'import de `offer_schema.py` ne charge pas le parseur. Vérifications : `python docs/ia/benchmark/verifier_matching.py` (44 vérifications ; 19 seulement si `sentence-transformers` est absent).
