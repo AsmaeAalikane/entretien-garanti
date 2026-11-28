@@ -1,10 +1,10 @@
 # Matching CV / offres (rôle E4)
 
-Sert à : expliquer comment le score de compatibilité est calculé. Pour : E1 (appel), E2 (affichage), E3 (stockage), E5, E6. Version 1.2 (offres en dictionnaires du collecteur), 2026-11-28. Code : `backend/app/services/matching.py`, résultat : `backend/app/schemas/matching.py`.
+Sert à : expliquer comment le score de compatibilité est calculé. Pour : E1 (appel), E2 (affichage), E3 (stockage), E5, E6. Version 1.3 (offres du collecteur, CV stocké), 2026-11-28. Code : `backend/app/services/matching.py`, résultat : `backend/app/schemas/matching.py`.
 
 ## Comment ça marche
 
-1. Le profil devient un texte : titre, compétences, postes et technologies, formations, langues. Jamais le nom, l'e-mail, le téléphone ni l'adresse. Un texte brut est aussi accepté ; dans ce cas, le nom, les e-mails, liens et téléphones sont retirés (`pseudonymisation.py`).
+1. Le profil devient un texte : titre, compétences, postes et technologies, formations, langues. Jamais le nom, l'e-mail, le téléphone ni l'adresse. Un CV stocké (`ParsedCVSchema`, ligne `Profil` ou son dictionnaire) est lu par son `profil`, ou par son texte nettoyé s'il est en `ECHEC`. Un texte brut est aussi accepté ; dans ce cas, le nom, les e-mails, liens et téléphones sont retirés (`pseudonymisation.py`).
 2. L'offre devient un texte : titre, description, compétences exigées et souhaitées. Deux formats sont lus (voir la dernière section).
 3. Un modèle d'embedding transforme chaque texte en vecteur. Le **cosinus** entre le vecteur du profil et celui de l'offre mesure leur proximité. Aucun modèle de langage n'est utilisé.
 4. Règle du score : cosinus ≤ 0,15 → 0 ; cosinus ≥ 0,75 → 100 ; linéaire entre les deux, arrondi à l'entier. Les bornes viennent des mesures ci-dessous.

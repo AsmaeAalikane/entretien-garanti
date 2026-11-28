@@ -13,6 +13,8 @@ Une offre peut être un objet (``NormalizedOffer``, ligne de la base) ou un dict
 (sortie du collecteur), sous deux jeux de noms : ``NormalizedOffer`` et la table ``offres``
 (``titre``, ``description``, ``competences_demandees``), voir ``CHAMPS_OFFRE``.
 L'identifiant est ``id_offre`` (texte ou entier, recopié tel quel), sinon ``reference_externe``.
+Le profil peut être un ``ProfilCV``, un texte, ou un CV stocké (enveloppe ``ParsedCVSchema``,
+ligne ``Profil`` de la base, ou son dictionnaire) : voir ``_en_profil``.
 Documentation : docs/ia/matching.md.
 """
 
@@ -111,6 +113,29 @@ def _masquer(texte: str) -> str:
     return re.sub(r"[ \t]+", " ", texte).strip()
 
 
+def _en_profil(profil: Any) -> Union[ProfilCV, str]:
+    """Ramène le profil reçu à un ProfilCV ou à un texte.
+
+    Accepte : ProfilCV ; texte ; CV stocké (ParsedCVSchema, ligne Profil de la base, ou
+    dictionnaire avec ``profil`` et ``texte_brut_nettoye``) ; dictionnaire d'un ProfilCV.
+    Un CV stocké sans profil (statut ECHEC) est remplacé par son texte nettoyé.
+    Un dictionnaire qui n'est pas un ProfilCV valide lève ``ValidationError`` (jamais un score 0 muet).
+    """
+    if profil is None or isinstance(profil, (ProfilCV, str)):
+        return profil or ""
+    if isinstance(profil, Mapping):
+        if not {"profil", "texte_brut_nettoye"} & profil.keys():
+            return ProfilCV.model_validate(profil)
+        contenu, texte = profil.get("profil"), profil.get("texte_brut_nettoye")
+    else:
+        contenu, texte = getattr(profil, "profil", None), getattr(profil, "texte_brut_nettoye", None)
+    if isinstance(contenu, ProfilCV):
+        return contenu
+    if isinstance(contenu, Mapping):
+        return ProfilCV.model_validate(contenu)
+    return texte or ""
+
+
 def _competences_profil(profil: ProfilCV) -> list[str]:
     """Compétences citées dans le profil : listes de compétences et technologies."""
     comp = profil.competences
@@ -121,11 +146,13 @@ def _competences_profil(profil: ProfilCV) -> list[str]:
     return _dedoublonner(noms)
 
 
-def texte_profil(profil: Union[ProfilCV, str]) -> str:
+def texte_profil(profil: Any) -> str:
     """Texte du profil : titre, compétences, postes et technologies, formations, langues.
 
     Un texte (str) est accepté tel quel, après retrait du nom, des e-mails, liens et téléphones.
+    Formes de profil acceptées : voir ``_en_profil``.
     """
+    profil = _en_profil(profil)
     if isinstance(profil, str):
         return _masquer(profil)
     postes = [_joindre([e.poste, ", ".join(e.technologies)]) for e in profil.experiences]
@@ -310,13 +337,15 @@ def _resultat_vide(offre: Any, explication: str) -> ResultatMatching:
 
 # --- Point d'entrée ------------------------------------------------------------------------
 
-def calculer_matching(profil: Union[ProfilCV, str], offres: Iterable[Any]) -> list[ResultatMatching]:
+def calculer_matching(profil: Any, offres: Iterable[Any]) -> list[ResultatMatching]:
     """Compare un profil à des offres ; renvoie les résultats triés par score décroissant.
 
+    ``profil`` : ProfilCV, texte ou CV stocké (voir ``_en_profil``).
     Une offre sans texte exploitable reçoit un score 0 et une explication, jamais une erreur.
     Lève ``MatchingIndisponible`` si sentence-transformers n'est pas installé.
     """
     debut = time.perf_counter()
+    profil = _en_profil(profil)
     offres = list(offres)
     texte_p = texte_profil(profil)
     if not texte_p:
