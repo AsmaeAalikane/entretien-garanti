@@ -1,6 +1,5 @@
 services:
   backend:
-    image: ghcr.io/asmaeaalikane/entretien-garanti-backend:latest
     build:
       context: ./backend
       dockerfile: Dockerfile
