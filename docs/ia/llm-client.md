@@ -1,6 +1,6 @@
 # Client LLM : l'interrupteur `LLM_PROVIDER`
 
-Sert à : expliquer comment appeler le LLM et choisir le mode (Ollama, Gemini, test). Pour : tous les membres, E1, E2, E6. Version 0.5 (v2 et contrôles par défaut), 2026-11-20. Code : [`backend/app/services/llm_client.py`](../../backend/app/services/llm_client.py). C'est une proposition d'E4, hors du plan officiel, **à valider par l'équipe**. Les autres rôles appellent toujours la même fonction et reçoivent toujours un objet Pydantic validé.
+Sert à : expliquer comment appeler le LLM et choisir le mode (Ollama, Gemini, test). Pour : tous les membres, E1, E2, E6. Version 0.6 (pseudonymisation avant l'envoi), 2026-11-22. Code : [`backend/app/services/llm_client.py`](../../backend/app/services/llm_client.py). C'est une proposition d'E4, hors du plan officiel, **à valider par l'équipe**. Les autres rôles appellent toujours la même fonction et reçoivent toujours un objet Pydantic validé.
 
 ## 1. Les trois modes
 
@@ -45,6 +45,7 @@ fournisseur_actif()       # "ollama", "gemini" ou "test" (sans secret) : utile p
 
 - Si le premier argument n'est pas `None`, c'est le texte du prompt lui-même (ex. `charger_prompt(...)`). Le texte du CV remplace `{{TEXTE_CV}}`.
 - `nom_prompt` (défaut `cv_extraction_v2`, mesurée sur 6 CV fictifs : [strategie-prompts.md](strategie-prompts.md)) ; `cv_extraction_v1` reste disponible.
+- `pseudonymiser` (défaut `True`) : avant l'envoi, pour Ollama comme pour Gemini, [`pseudonymisation.py`](../../backend/app/services/pseudonymisation.py) remplace le nom, les e-mails, les téléphones (9 chiffres ou plus) et les liens personnels par `[NOM]`, `[EMAIL]`, `[TELEPHONE]`, `[LIEN]` (puis `[EMAIL_2]`… pour une autre valeur). La réponse est restaurée sur notre machine, **avant** les contrôles, qui lisent le texte d'origine. La table des marques reste en mémoire : jamais envoyée, jamais journalisée. `noms_connus=[...]` ajoute un nom sûr (ex. celui du compte, fourni par E1) ; sinon, le nom est cherché en tête du CV (2 à 4 mots sans chiffre ni mot de métier, confirmé par l'e-mail s'il y en a un). Limites : un nom écrit seulement plus loin, un prénom seul et l'adresse postale ne sont pas masqués ; la ville reste visible. `pseudonymiser=False` envoie le texte tel quel.
 - `controles` (défaut `True`) : applique [`controles_profil.py`](../../backend/app/services/controles_profil.py) à un `ProfilCV` seulement (valeurs vides, pays, titre, mention, contrat, niveaux, compétences ; [table des diplômes](schemas-json.md)) ; `controles=False` les désactive. Les autres sorties ne sont pas touchées. `resultat.corrections` liste chaque correction : `{"champ": "...", "correction": "..."}`, **sans valeur du CV**. Jamais appliqué en mode `test`. Aucune nouvelle variable d'environnement.
 
 ## 4. Protections et erreurs
@@ -53,7 +54,8 @@ fournisseur_actif()       # "ollama", "gemini" ou "test" (sans secret) : utile p
 |---|---|
 | Garde-fou Gemini | `gemini` est refusé si `APP_ENV` n'est pas `dev` ou `demo` (`ErreurModeInterdit`). |
 | Clé | Elle est envoyée dans l'en-tête `x-goog-api-key`, jamais dans l'URL. Si elle manque : `ErreurConfiguration`. |
-| Journaux | Mode, modèle, durée, tentatives, tokens et nombre de corrections. Jamais le CV, jamais la clé. |
+| Journaux | Mode, modèle, durée, tentatives, tokens, nombre de corrections et nombre de valeurs masquées. Jamais le CV, jamais la clé. |
+| Pseudonymisation | Nom, e-mail, téléphone et liens masqués avant l'envoi, restaurés après la réponse (voir section 3). |
 | JSON invalide | Une seule nouvelle tentative, avec l'erreur renvoyée au modèle. Ensuite : `ErreurSortieInvalide`. |
 | Délai | Chaque appel est limité par `LLM_TIMEOUT_S`. Au-delà : `ErreurDelai`. |
 | Erreur 503 de Gemini | 2 réessais au plus, après 2 s puis 5 s ; jamais pour une autre erreur. Ensuite : `ErreurFournisseur` (code dans `code_http`). |
@@ -76,5 +78,5 @@ Mesures : [benchmark/resultats.md](benchmark/resultats.md) (CV fictifs, une mesu
 | Mode `test` | Nouvelle tentative après un JSON invalide (aucun cas rencontré) |
 | Mode `gemini` sur 5 CV, puis sur 3 CV français et 3 CV anglais | Délai maximal en conditions réelles |
 | Mode `ollama` par défaut (sans `LLM_PROVIDER`), sur cv4 | Mode `ollama` sur un CV long |
-| Hors ligne, avec de fausses réponses : garde-fou, réessai 503, message du mode, `nom_prompt`, contrôles par défaut et `controles=False` (`verifier_v2.py`) | Réessai 503 avec la vraie API ; erreur 429 réelle ; limites du niveau gratuit (non publiées) |
+| Hors ligne, avec de fausses réponses : garde-fou, réessai 503, message du mode, `nom_prompt`, contrôles par défaut et `controles=False` (`verifier_v2.py`) ; pseudonymisation sur 6 CV, Ollama et Gemini, contrôles inchangés (`verifier_pseudonymisation.py`, 31 vérifications) | Réessai 503 avec la vraie API ; erreur 429 réelle ; limites du niveau gratuit (non publiées) |
 | Mode `ollama` avec v1 et v2 (`controles=False`) sur 6 CV, contrôles appliqués ensuite hors ligne | **Les nouveaux défauts (v2 + contrôles dans le même appel) avec un vrai modèle** |
