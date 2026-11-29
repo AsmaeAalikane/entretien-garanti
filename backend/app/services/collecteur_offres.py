@@ -1,4 +1,4 @@
-"""Agent de collecte des offres d'emploi .
+"""Agent de collecte des offres d'emploi – rôle E5 (Ingestion).
 
 Ce module est la porte d'entrée unique pour l'alimentation en offres d'emploi
 du pipeline « Entretien Garanti ». Il met en œuvre :
@@ -538,6 +538,35 @@ def _retirer_presentation_entreprise(texte: str) -> str:
     return (texte[:m.start()] + " " + texte[f.start():]).strip()
 
 
+def _ngrammes(texte: str, n: int = 12) -> set:
+    """Ensemble des suites de n mots consécutifs (normalisés) d'un texte."""
+    mots = [_sans_accents(m) for m in texte.split()]
+    return {tuple(mots[i:i + n]) for i in range(len(mots) - n + 1)}
+
+
+def _retirer_passages_communs(texte: str, autres: set, n: int = 12) -> str:
+    """Retire les passages (≥ n mots) qui figurent aussi dans les autres offres du lot.
+
+    La présentation d'un recruteur, les bandeaux et menus du site sont identiques d'une offre à
+    l'autre ; ils ajoutent les mêmes fausses compétences (« Audit », « IA générative »…) à chacune.
+    Ne dépend d'aucune structure HTML. Si presque tout le texte est commun (offre en double),
+    le texte est rendu inchangé.
+    """
+    mots = texte.split()
+    if not autres or len(mots) < n:
+        return texte
+    norm = [_sans_accents(m) for m in mots]
+    couverts = [False] * len(mots)
+    for i in range(len(mots) - n + 1):
+        if tuple(norm[i:i + n]) in autres:
+            for k in range(i, i + n):
+                couverts[k] = True
+    reste = [m for m, c in zip(mots, couverts) if not c]
+    if len(reste) < 0.15 * len(mots):
+        return texte
+    return " ".join(reste)
+
+
 def _bloc_texte_offre(html: str) -> str:
     """Texte du bloc d'annonce : le plus petit ancêtre du <h1> qui contient au moins 800 caractères.
 
@@ -946,22 +975,37 @@ class AgentCollecte:
                 journal.warning("Rekrute.com — erreur Camoufox : %s", exc)
         return ""
 
-    def _appliquer_detail_offre(self, o: dict, texte: str) -> None:
+    def _appliquer_detail_offre(self, o: dict, texte: str, texte_competences: Optional[str] = None) -> None:
         """Applique le texte d'une page d'offre : description, compétences, expérience, formation.
 
         Contrat et mode de travail ne sont modifiés QUE par un champ explicite de la page
         (« Contrat proposé : … ») : le reste de la page (filtres, menus) contient CDI, CDD, stage…
         """
         texte_utile = _retirer_presentation_entreprise(texte)  # sans le texte commun du recruteur
-        o["description"] = texte_utile[:4000]
+        o["description"] = (texte_competences or texte_utile)[:4000]
         analyse = self._analyser_offre_intelligente(o["titre"], texte_utile)
-        for cle in ("competences_demandees", "formation_demandee", "experience_demandee"):
+        for cle in ("formation_demandee", "experience_demandee"):
             o[cle] = analyse[cle]
+        if texte_competences is not None and not os.environ.get("LLM_PROVIDER", "").strip():
+            # compétences : uniquement ce qui est PROPRE à cette offre
+            o["competences_demandees"] = _extraire_competences(_sans_accents(f"{o['titre']} {texte_competences}"))
+        else:
+            o["competences_demandees"] = analyse["competences_demandees"]
         lib = _lire_libelles(texte)
         if "contrat" in lib:
             o["type_contrat"] = _classer_contrat(o["titre"], "", lib["contrat"])
         if "mode" in lib:
             o["mode_travail"] = _classer_mode("", lib["mode"])
+
+    def _appliquer_details(self, paires: list) -> int:
+        """paires = [(offre, texte_de_la_page)]. Applique chaque page en ignorant, pour les
+        compétences, les passages communs aux autres offres du lot (présentation du recruteur, bandeaux)."""
+        utiles = [_retirer_presentation_entreprise(t) for _, t in paires]
+        ensembles = [_ngrammes(u) for u in utiles]
+        for i, (o, texte) in enumerate(paires):
+            autres = set().union(*(g for j, g in enumerate(ensembles) if j != i)) if len(paires) > 1 else set()
+            self._appliquer_detail_offre(o, texte, texte_competences=_retirer_passages_communs(utiles[i], autres))
+        return len(paires)
 
     def _enrichir_rekrute_details(self, offres: list[dict]) -> None:
         """Ouvre chaque offre Rekrute UNE PAR UNE (requests, pauses de courtoisie) et l'enrichit.
@@ -973,7 +1017,7 @@ class AgentCollecte:
             return
         cibles = [o for o in offres if o.get("url")][:max_details]
         journal.info("Rekrute.com — ouverture de %d offre(s) une par une...", len(cibles))
-        nb_ok = 0
+        paires: list = []
         for i, o in enumerate(cibles, 1):
             resp = self._requete_securisee(o["url"])
             if not resp:
@@ -985,8 +1029,8 @@ class AgentCollecte:
             texte = _bloc_texte_offre(resp.text)
             if len(texte) < 200:
                 continue
-            self._appliquer_detail_offre(o, texte)
-            nb_ok += 1
+            paires.append((o, texte))
+        nb_ok = self._appliquer_details(paires)
         journal.info("Rekrute.com — %d/%d offre(s) enrichie(s) depuis leur page.", nb_ok, len(cibles))
 
     def _scraper_rekrute(self, mot_cle: str, ville: str) -> list[dict]:
@@ -1301,7 +1345,7 @@ class AgentCollecte:
             journal.warning("Emploi.ma — pages de détail non récupérées : %s", exc)
             return
 
-        nb_ok = 0
+        paires: list = []
         for i, o in enumerate(cibles, 1):
             info = pages.get(o["url"], {})
             html = info.get("html", "")
@@ -1314,12 +1358,34 @@ class AgentCollecte:
             texte = self._texte_offre_emploi(html)
             if len(texte) < 200:
                 continue
-            self._appliquer_detail_offre(o, texte)
+            paires.append((o, texte))
             dates = self._extraire_dates(BeautifulSoup(html, "html.parser"))
             o["date_publication"] = dates.get("date_publication") or o.get("date_publication")
             o["date_limite"] = dates.get("date_limite") or o.get("date_limite")
-            nb_ok += 1
+        nb_ok = self._appliquer_details(paires)
         journal.info("Emploi.ma — %d/%d offre(s) enrichie(s) depuis leur page.", nb_ok, len(cibles))
+
+    def _rechercher_emploi_ma(self, mot_cle: str, cookies, proxy) -> str:
+        """Saisit le mot-clé dans le champ de recherche d'Emploi.ma et retourne la page de résultats.
+
+        Évite de connaître les paramètres d'URL du site : l'URL obtenue est journalisée
+        (à reprendre dans EMPLOI_MA_URL avec {mot_cle}).
+        """
+        try:
+            from app.services.camoufox_client import fetch_recherche
+        except ImportError:
+            return ""
+        try:
+            html, url_finale, blocage = fetch_recherche(
+                "https://www.emploi.ma/recherche-jobs-maroc", mot_cle, cookies=cookies, proxy=proxy)
+        except Exception as exc:
+            journal.warning("Emploi.ma — recherche par le champ du site impossible : %s", exc)
+            return ""
+        if blocage or not html or len(html) < 500:
+            return ""
+        journal.info("Emploi.ma — recherche « %s » via le champ du site : %s", mot_cle, url_finale)
+        journal.info("Astuce : EMPLOI_MA_URL=<cette URL, avec {mot_cle} à la place du mot> évite cette étape.")
+        return html
 
     def _scraper_emploi_ma(self, mot_cle: str, ville: str) -> list[dict]:
         """Scrape Emploi.ma via Camoufox (Firefox anti-détection + profil Cloudflare persistant).
@@ -1372,13 +1438,21 @@ class AgentCollecte:
                 return ""
             return html
 
-        html = charger(url_recherche)
+        # Recherche faite par le site lui-même (URL personnalisée ou champ de recherche) :
+        # inutile de filtrer une seconde fois en local.
+        filtrage_site = bool(modele)
+        html = ""
+        if mot_cle and not modele:
+            html = self._rechercher_emploi_ma(mot_cle, cookies, proxy)
+            filtrage_site = bool(html)
+        if not html:
+            html = charger(url_recherche)
         if not html:
             return []
         offres = self._parser_emploi_html(html, ville)
 
         # Paramètres de recherche non reconnus par le site : page de base + filtre local par mot-clé
-        if not offres and query_parts:
+        if not offres and query_parts and not filtrage_site:
             journal.info("Emploi.ma — 0 offre avec filtres, nouvelle tentative sans paramètres.")
             html = charger(base)
             if html:
@@ -1388,7 +1462,8 @@ class AgentCollecte:
                           if mot in _sans_accents(f"{o['titre']} {o['description']}")] or toutes
 
         # Le site peut ignorer le mot-clé : filtre local (EMPLOI_MA_FILTRE=false pour le désactiver)
-        if mot_cle and os.environ.get("EMPLOI_MA_FILTRE", "true").strip().lower() not in ("0", "false", "non"):
+        if (mot_cle and not filtrage_site
+                and os.environ.get("EMPLOI_MA_FILTRE", "true").strip().lower() not in ("0", "false", "non")):
             mot = _sans_accents(mot_cle)
             avant = len(offres)
             offres = [o for o in offres
@@ -1566,6 +1641,7 @@ class AgentCollecte:
             except Exception as exc:
                 journal.warning("LinkedIn — descriptions non récupérées : %s", exc)
                 details = {}
+            lot_linkedin: list = []
             for (offre, jid), u_det in zip(a_detailler, urls_det):
                 html_det = details.get(u_det, {}).get("html", "")
                 if not html_det:
@@ -1577,9 +1653,20 @@ class AgentCollecte:
                                     s.select("span.description__job-criteria-text"))
                 if description:
                     offre["description"] = description
+                lot_linkedin.append((offre, description, criteres))
+
+            # « À propos de … » et bandeaux communs à plusieurs offres : ignorés pour les compétences
+            ensembles_li = [_ngrammes(d) for _, d, _ in lot_linkedin]
+            for i, (offre, description, criteres) in enumerate(lot_linkedin):
+                autres = set().union(*(g for j, g in enumerate(ensembles_li) if j != i)) if len(lot_linkedin) > 1 else set()
+                texte_comp = _retirer_passages_communs(description, autres)
                 texte_analyse = f"{description} {criteres}"
                 analyse = self._analyser_offre_intelligente(offre["titre"], texte_analyse)
-                offre["competences_demandees"] = analyse["competences_demandees"]
+                if os.environ.get("LLM_PROVIDER", "").strip():
+                    offre["competences_demandees"] = analyse["competences_demandees"]
+                else:
+                    offre["competences_demandees"] = _extraire_competences(
+                        _sans_accents(f"{offre['titre']} {texte_comp} {criteres}"))
                 offre["formation_demandee"] = analyse["formation_demandee"]
                 offre["experience_demandee"] = analyse["experience_demandee"]
                 offre["type_contrat"] = analyse["type_contrat"]
