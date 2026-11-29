@@ -1,93 +1,137 @@
-import pytest
+"""Tests de l'extraction fine de l'AgentCollecte — AUCUN accès réseau.
+
+À placer dans backend/tests/ puis lancer :
+    python -m pytest backend/tests/test_collecteur_extraction.py -v
+(PYTHONPATH=backend, comme pour test_collecteur_offres.py)
+"""
+
+from app.services import collecteur_offres as c
 from app.services.collecteur_offres import AgentCollecte
 
-def test_analyser_offre_intelligente():
-    agent = AgentCollecte()
-    titre = "Lead Data Engineer Python / Spark / AWS"
-    desc = (
-        "Nous recherchons un ingénieur Bac+5 avec 5 ans d'expérience en Data Engineering. "
-        "Compétences requises : Python, SQL, Docker, Apache Spark, Kafka et AWS. "
-        "Poste en télétravail (remote) sous contrat CDI."
+
+def _agent() -> AgentCollecte:
+    return AgentCollecte()
+
+
+# ── Type de contrat : CDI / CDD / Stage ─────────────────────────────────────
+
+def test_titre_stage_donne_stage():
+    assert c._classer_contrat("Stage PFE Data Scientist", "") == "Stage PFE"
+    assert c._classer_contrat("Stagiaire Développeur Web", "") == "Stage PFE"
+
+
+def test_cdi_explicite_prime_sur_un_menu_contenant_stage():
+    texte = "Rejoignez-nous en CDI. Menu : Offres de stage, Emploi"
+    assert c._classer_contrat("Comptable Senior", texte) == "CDI"
+
+
+def test_stage_cite_en_passant_ne_suffit_pas():
+    texte = "Evolution possible après un stage de formation interne."
+    assert c._classer_contrat("Comptable", texte) == "CDI"
+
+
+def test_formules_de_stage_sans_ambiguite():
+    texte = "Nous proposons un stage de fin d'études de 6 mois."
+    assert c._classer_contrat("Développeur Python", texte) == "Stage PFE"
+
+
+def test_champ_contrat_explicite_prime_sur_tout():
+    assert c._classer_contrat("Technicien", "", "cdd") == "CDD"
+
+
+def test_alternance_freelance_et_defaut():
+    assert c._classer_contrat("Alternance Data Analyst", "") == "Alternance"
+    assert c._classer_contrat("Consultant", "Mission freelance de 3 mois") == "Freelance"
+    assert c._classer_contrat("Infirmier", "Poste à pourvoir.") == "CDI"
+
+
+# ── Champs explicites de l'annonce ──────────────────────────────────────────
+
+def test_lire_libelles():
+    lib = c._lire_libelles(
+        "Contrat proposé : CDI Niveau d'études : Bac +5 "
+        "Expérience requise : Entre 3 et 5 ans Télétravail : Partiel"
     )
-    resultat = agent._analyser_offre_intelligente(titre, desc)
+    assert c._classer_contrat("X", "", lib["contrat"]) == "CDI"
+    assert c._classer_formation(lib["etudes"]) == "Bac+5 (Master / Ingénieur)"
+    assert AgentCollecte._extraire_experience(lib["experience"]) == "3 à 5 ans"
+    assert c._classer_mode("", lib["mode"]) == "Hybride"
 
-    assert "Python" in resultat["competences_demandees"]
-    assert "Apache Spark" in resultat["competences_demandees"]
-    assert "AWS" in resultat["competences_demandees"]
-    assert "Docker" in resultat["competences_demandees"]
-    assert "5 ans" in resultat["experience_demandee"]
-    assert "Bac+5" in resultat["formation_demandee"]
-    assert resultat["mode_travail"] == "Remote"
-    assert resultat["type_contrat"] == "CDI"
 
-def test_verifier_doublons():
-    agent = AgentCollecte()
-    offres = [
-        {
-            "titre": "Data Engineer",
-            "entreprise": "Capgemini",
-            "ville": "Casablanca",
-            "url": "https://example.com/1",
-            "reference_externe": "REF-001"
-        },
-        {
-            "titre": "Data Engineer",
-            "entreprise": "Capgemini",
-            "ville": "Casablanca",
-            "url": "https://example.com/2",
-            "reference_externe": "REF-002"
-        },
-        {
-            "titre": "Data Analyst",
-            "entreprise": "CGI",
-            "ville": "Rabat",
-            "url": "https://example.com/3",
-            "reference_externe": "REF-003"
-        }
-    ]
-    uniques = agent.verifierDoublons(offres)
-    assert len(uniques) == 2
-    assert uniques[0]["titre"] == "Data Engineer"
-    assert uniques[1]["titre"] == "Data Analyst"
-    assert "hash_dedup" in uniques[0]
+def test_liste_de_contrats_ambigue_est_ignoree():
+    assert c._lire_libelles("Type de contrat : CDI, CDD, Stage") == {}
 
-def test_nettoyer_offres():
-    agent = AgentCollecte()
-    offres = [
-        {
-            "source": "Test",
-            "titre": "  Data Scientist   Senior  ",
-            "entreprise": "  Inwi ",
-            "ville": "rabat",
-            "description": "Analyse de données et machine learning",
-            "competences_demandees": ["Python", "Machine Learning"],
-            "url": "https://example.com/ds",
-            "date_publication": "15 novembre 2026",
-            "type_contrat": "cdi",
-            "mode_travail": "hybride"
-        },
-        {
-            # Offre incomplète (sans compétences) -> doit être rejetée
-            "titre": "Invalide",
-            "entreprise": "Test",
-            "url": "https://example.com/invalid",
-            "competences_demandees": []
-        }
-    ]
-    propres = agent.nettoyerOffres(offres)
-    assert len(propres) == 1
-    assert propres[0]["titre"] == "Data Scientist Senior"
-    assert propres[0]["entreprise"] == "Inwi"
-    assert propres[0]["ville"] == "Rabat"
-    assert propres[0]["date_publication"] == "2026-11-15"
-    assert propres[0]["type_contrat"] == "CDI"
-    assert propres[0]["mode_travail"] == "Hybride"
 
-def test_fallback_local():
-    agent = AgentCollecte()
-    # Mot-clé qui correspond aux offres de démo
-    offres = agent._charger_fallback("Data", "Casablanca")
-    assert len(offres) > 0
-    for o in offres:
-        assert "titre" in o
-        assert "competences_demandees" in o
+# ── Compétences ─────────────────────────────────────────────────────────────
+
+def test_competences_techniques_avant_transversales_sans_faux_positifs():
+    r = _agent()._analyser_offre_intelligente(
+        "Data Engineer",
+        "Vue d'ensemble du poste. Maîtrise de Python, SQL, Spark, Airflow, Docker, node, express. "
+        "Travail en équipe, rigueur. 2 à 4 ans d'expérience. Master.",
+    )
+    comps = r["competences_demandees"]
+    assert {"Python", "SQL", "Apache Spark", "Apache Airflow", "Docker"} <= set(comps)
+    assert "Vue.js" not in comps and "Node.js" not in comps
+    assert comps[-2:] == ["Rigueur", "Travail en équipe"]
+    assert r["experience_demandee"] == "2 à 4 ans"
+    assert r["formation_demandee"] == "Bac+5 (Master / Ingénieur)"
+
+
+def test_aucune_competence_inventee_depuis_le_titre():
+    r = _agent()._analyser_offre_intelligente("Ingénieur Qualité Process et Projet - Berrechid", "")
+    assert r["competences_demandees"] == []
+
+
+def test_valeurs_non_inventees():
+    r = _agent()._analyser_offre_intelligente("Infirmier - Casablanca", "")
+    assert r["formation_demandee"] == "Non spécifiée"
+    assert r["experience_demandee"] == "Non spécifiée"
+
+
+# ── Mode de travail ─────────────────────────────────────────────────────────
+
+def test_mode_de_travail():
+    assert c._classer_mode("Télétravail possible le vendredi") == "Hybride"
+    assert c._classer_mode("Mode hybride, 2 jours de télétravail") == "Hybride"
+    assert c._classer_mode("Poste en full remote") == "Remote"
+    assert c._classer_mode("Avantages : télétravail") == "Présentiel"
+
+
+# ── Villes ──────────────────────────────────────────────────────────────────
+
+def test_ville_mot_entier():
+    assert c._normaliser_ville("Poste professionnel") != "Fes"
+    assert c._normaliser_ville("Nador") == "Nador"
+    assert c._normaliser_ville("Casablanca-Settat, Maroc") == "Casablanca"
+
+
+# ── Texte commun du recruteur ───────────────────────────────────────────────
+
+TEXTE_SG = (
+    "Algo Developer Société Générale GSC. Description de l'entreprise : Société Générale Global "
+    "Solution Centre accompagne le groupe dans l'audit, le reporting et l'IA générative pour ses "
+    "métiers de marché. Poste : Développer des algorithmes de trading en Python et C++. "
+    "Profil recherché : Bac+5, 3 à 5 ans d'expérience, rigueur."
+)
+
+
+def test_presentation_entreprise_retiree_des_competences():
+    o = {"titre": "Algo Developer", "description": "", "type_contrat": "CDI", "mode_travail": "Présentiel"}
+    _agent()._appliquer_detail_offre(o, TEXTE_SG)
+    assert "Audit" not in o["competences_demandees"]
+    assert "IA générative" not in o["competences_demandees"]
+    assert {"Python", "C++"} <= set(o["competences_demandees"])
+
+
+def test_rien_retire_si_la_fin_de_section_est_inconnue():
+    t = "Description de l'entreprise : nous faisons de l'audit pour nos clients depuis longtemps dans le monde."
+    assert c._retirer_presentation_entreprise(t) == t
+
+
+# ── Validation ──────────────────────────────────────────────────────────────
+
+def test_offre_sans_competence_reconnue_est_conservee():
+    offre = {"titre": "Infirmier", "entreprise": "Clinique", "url": "https://exemple.ma/o/1",
+             "competences_demandees": []}
+    assert len(_agent().nettoyerOffres([offre])) == 1

@@ -1,4 +1,4 @@
-"""Agent de collecte des offres d'emploi – rôle E5 (Ingestion).
+"""Agent de collecte des offres d'emploi .
 
 Ce module est la porte d'entrée unique pour l'alimentation en offres d'emploi
 du pipeline « Entretien Garanti ». Il met en œuvre :
@@ -513,6 +513,31 @@ def _lire_libelles(texte: str) -> dict[str, str]:
     return sortie
 
 
+_RE_DEBUT_ENTREPRISE = re.compile(
+    r"(?:description|pr[ée]sentation)\s+de\s+l['’]\s*(?:entreprise|soci[ée]t[ée])"
+    r"|[àa]\s+propos\s+de\s+(?:l['’]\s*entreprise|la\s+soci[ée]t[ée]|nous)"
+    r"|qui\s+sommes[- ]nous", re.I)
+_RE_FIN_ENTREPRISE = re.compile(
+    r"description\s+du\s+poste|\bposte\s*:|\bmissions?\s*:|vos\s+missions|"
+    r"profil\s+recherch[ée]|votre\s+profil|responsabilit[ée]s\s*:|ce\s+que\s+vous\s+ferez", re.I)
+
+
+def _retirer_presentation_entreprise(texte: str) -> str:
+    """Retire le paragraphe « Description de l'entreprise » d'une annonce.
+
+    Il est identique pour toutes les offres d'un même recruteur (ex. Société Générale GSC) et
+    ajoute à chacune les mêmes fausses compétences (« Audit », « IA générative »…).
+    Rien n'est retiré si la fin de la section n'est pas clairement identifiée.
+    """
+    m = _RE_DEBUT_ENTREPRISE.search(texte)
+    if not m:
+        return texte
+    f = _RE_FIN_ENTREPRISE.search(texte, m.end())
+    if not f or f.start() - m.start() < 40:
+        return texte
+    return (texte[:m.start()] + " " + texte[f.start():]).strip()
+
+
 def _bloc_texte_offre(html: str) -> str:
     """Texte du bloc d'annonce : le plus petit ancêtre du <h1> qui contient au moins 800 caractères.
 
@@ -927,8 +952,9 @@ class AgentCollecte:
         Contrat et mode de travail ne sont modifiés QUE par un champ explicite de la page
         (« Contrat proposé : … ») : le reste de la page (filtres, menus) contient CDI, CDD, stage…
         """
-        o["description"] = texte[:4000]
-        analyse = self._analyser_offre_intelligente(o["titre"], texte)
+        texte_utile = _retirer_presentation_entreprise(texte)  # sans le texte commun du recruteur
+        o["description"] = texte_utile[:4000]
+        analyse = self._analyser_offre_intelligente(o["titre"], texte_utile)
         for cle in ("competences_demandees", "formation_demandee", "experience_demandee"):
             o[cle] = analyse[cle]
         lib = _lire_libelles(texte)
