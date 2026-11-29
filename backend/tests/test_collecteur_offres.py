@@ -135,3 +135,49 @@ def test_offre_sans_competence_reconnue_est_conservee():
     offre = {"titre": "Infirmier", "entreprise": "Clinique", "url": "https://exemple.ma/o/1",
              "competences_demandees": []}
     assert len(_agent().nettoyerOffres([offre])) == 1
+
+
+# ── Texte commun à plusieurs offres d'un même recruteur (sans dépendre du HTML) ──
+
+BLURB = ("Société Générale Global Solution Centre accompagne le groupe dans l'audit, le reporting et "
+         "l'IA générative pour ses métiers de marché et de financement partout dans le monde entier.")
+
+
+def _offre(titre):
+    return {"titre": titre, "description": "", "type_contrat": "CDI", "mode_travail": "Présentiel"}
+
+
+def test_paragraphe_commun_ignore_meme_sans_titre_de_section():
+    # Chaque offre a, en plus du paragraphe commun, sa propre description (réaliste : plusieurs lignes)
+    paires = [
+        (_offre("Application Support Specialist"),
+         f"Application Support Specialist {BLURB} Profil : maîtrise de SQL et de JIRA, rigueur. "
+         "Vous assurez le support applicatif quotidien, le suivi des incidents de production, la rédaction "
+         "de la documentation d'exploitation et le dialogue avec les équipes métiers concernées par vos applications."),
+        (_offre("Algo Developer"),
+         f"Algo Developer {BLURB} Profil : Python et C++. "
+         "Vous concevez et optimisez des algorithmes d'exécution à faible latence pour les desks de trading, "
+         "vous écrivez des tests de performance et vous participez à la revue de code de l'équipe."),
+        (_offre("Quant Analyst"),
+         f"Quant Analyst {BLURB} Profil : Python, SQL et Excel. "
+         "Vous construisez des modèles de valorisation, vous validez les hypothèses de marché avec les "
+         "traders et vous documentez la méthodologie pour les équipes de contrôle des risques."),
+    ]
+    _agent()._appliquer_details(paires)
+    for o, _ in paires:
+        assert not ({"Audit", "IA générative", "Reporting"} & set(o["competences_demandees"]))
+    assert {"Python", "C++"} <= set(paires[1][0]["competences_demandees"])
+    assert {"SQL", "JIRA"} <= set(paires[0][0]["competences_demandees"])
+
+
+def test_offres_quasi_identiques_gardent_leurs_competences():
+    texte = "Développeur Python senior. Vous maîtrisez Python, Django, SQL et Docker dans un contexte agile exigeant."
+    paires = [(_offre("Dev A"), texte), (_offre("Dev B"), texte)]
+    _agent()._appliquer_details(paires)
+    assert {"Python", "Django", "SQL", "Docker"} <= set(paires[0][0]["competences_demandees"])
+
+
+def test_une_seule_offre_est_inchangee():
+    paires = [(_offre("Algo Developer"), f"Algo Developer {BLURB} Profil : Python.")]
+    _agent()._appliquer_details(paires)
+    assert "Python" in paires[0][0]["competences_demandees"]
