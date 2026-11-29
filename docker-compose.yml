@@ -1,38 +1,63 @@
 services:
+
+  # =========================
+  # BASE DE DONNEES
+  # =========================
+  db:
+    image: postgres:17
+    container_name: entretien_postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "5433:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # =========================
+  # BACKEND FASTAPI
+  # =========================
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: entretien_garanti_backend
-    restart: always
+
+    container_name: entretien_backend
+
+    restart: unless-stopped
+
     shm_size: "1gb"
+
     ports:
       - "8000:8000"
-    volumes:
-      - ./backend:/app
+
+    env_file:
+      - path: .env
+        required: false
+
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/entretien_garanti
-      - SECRET_KEY=${SECRET_KEY:-default_secret_key_change_me}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
       - LINKEDIN_LI_AT=${LINKEDIN_LI_AT:-}
       - LINKEDIN_JSESSION=${LINKEDIN_JSESSION:-}
       - SCRAPER_PROXY=${SCRAPER_PROXY:-}
-    depends_on:
-      - db
 
-  db:
-    image: postgres:15-alpine
-    container_name: entretien_garanti_db
-    restart: always
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: entretien_garanti
-    ports:
-      - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ./backend:/app
+
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   postgres_data:

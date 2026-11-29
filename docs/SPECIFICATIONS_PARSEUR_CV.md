@@ -19,16 +19,19 @@ Ce tableau définit les critères et contraintes techniques imposés à l'ingest
 
 ## 2. Spécifications de Sortie (Output)
 
-Le parseur de CV extrait, normalise et retourne un objet JSON structuré composé de 8 blocs clés :
+Le CV analysé est une **enveloppe** (`ParsedCVSchema`, `backend/app/nlp/schemas/cv_schema.py`) qui contient le profil extrait (`ProfilCV`, `backend/app/schemas/cv.py`). Le contenu du CV n'est décrit qu'à un seul endroit : `ProfilCV`.
 
-1. **Identifiants & Audit (`cv_id`, `user_id`, `statut_parsing`, `erreur`)** : Identification unique et état du traitement (`SUCCES`, `SUCCES_AVEC_AVERTISSEMENTS`, `ERREUR`).
-2. **Métadonnées d'Ingestion (`metadata_ingestion`)** : Traçabilité technique (nom de fichier, taille, moteur d'extraction, langue détectée, score de confiance, avertissements regex).
-3. **Identité & Coordonnées (`identite_contact`)** : Informations du candidat, mobilité géographique et liens professionnels (LinkedIn, GitHub, Portfolio) conformes aux exigences de minimisation légale.
-4. **Résumé du Profil (`resume_profil`)** : Titre cible, accroche de présentation et calcul des années d'expérience cumulées.
-5. **Compétences Granulaires (`competences`)** : Découpage sémantique en *hard skills*, *outils & plateformes*, *soft skills* et *langues avec niveaux certifiés/déclarés*.
-6. **Parcours Professionnel (`experiences`)** : Postes occupés, entreprises, secteurs, villes, périodes d'activité, détail des missions et technologies mobilisées.
-7. **Formations & Projets (`formations`, `projets`, `certifications`)** : Diplômes obtenus/en cours, projets techniques significatifs et certifications professionnelles.
-8. **Texte Brut Nettoyé (`texte_brut_nettoye`)** : Corpus textuel épuré prêt à l'emploi pour le calcul d'embeddings vectoriels par le moteur de matching IA (E4).
+**Enveloppe, remplie par le code (jamais par le LLM) :**
+
+1. **Identifiants & Audit (`cv_id`, `user_id`, `statut_parsing`, `erreur`)** : identification unique et état du traitement (`SUCCES`, `SUCCES_AVEC_AVERTISSEMENTS`, `ECHEC` ; mêmes valeurs que la table `profils`). Un statut `SUCCES` ou `SUCCES_AVEC_AVERTISSEMENTS` impose un `profil`.
+2. **Métadonnées d'Ingestion (`metadata_ingestion`)** : traçabilité technique (nom de fichier, taille, moteur d'extraction, langue détectée, score de confiance, avertissements regex).
+3. **Texte Brut Nettoyé (`texte_brut_nettoye`)** : texte épuré, envoyé au LLM après pseudonymisation, et utilisé par le matching (E4) si le profil est absent.
+
+**Contenu, rempli par le LLM puis vérifié par les contrôles anti-invention (`controles_profil.py`) :**
+
+4. **Profil (`profil`)** : un `ProfilCV` (règles et champs : `docs/ia/schemas-json.md`). Il contient l'identité et les liens, le titre et le résumé, les compétences (techniques, outils, transversales), les expériences (poste, entreprise, lieu, contrat, dates, missions, réalisations, technologies), les formations (diplôme, niveau, établissement, dates, mention), les projets, les certifications, les langues (niveaux `A1` à `C2` ou `natif`) et les informations pratiques (permis, mobilité, disponibilité). Aucune donnée sensible (naissance, nationalité, famille, photo). Les années d'expérience ne sont pas stockées : le code les calcule à partir des dates.
+
+Table correspondante : `profils` (`backend/app/models/profil.py`) : mêmes noms de champs, sauf `user_id` → `id_utilisateur` ; `metadata_ingestion` et `profil` sont en JSONB. Vérifications : `python docs/ia/benchmark/verifier_enveloppe.py`.
 
 ### Format JSON de Sortie de Référence
 
@@ -58,115 +61,120 @@ Le parseur de CV extrait, normalise et retourne un objet JSON structuré compos�
       "PUCES_ET_ESPACES_NORMALISES_PAR_REGEX"
     ]
   },
-  "identite_contact": {
-    "nom_complet": "Youssef El Mansouri",
-    "prenom": "Youssef",
-    "nom": "El Mansouri",
-    "email": "youssef.elmansouri@example.com",
-    "telephone": "+212 6 00 00 00 00",
-    "ville": "Agadir",
-    "pays": "Maroc",
-    "mobilite": [
-      "Agadir",
-      "Casablanca"
+  "profil": {
+    "schema_version": "1.0",
+    "langue_cv": "fr",
+    "identite": {
+      "nom_complet": "Youssef El Mansouri",
+      "email": "youssef.elmansouri@example.com",
+      "telephone": "+212 6 00 00 00 00",
+      "ville": "Agadir",
+      "pays": "Maroc",
+      "liens": {
+        "linkedin": "https://linkedin.com/in/youssef-elmansouri",
+        "github": "https://github.com/yelmansouri",
+        "portfolio": null
+      }
+    },
+    "titre_profil": "Data Engineer / Data Scientist Junior",
+    "resume": "Diplômé d'un Master en Data Analytics & IA, orienté pipelines de données, machine learning et déploiement cloud.",
+    "competences": {
+      "techniques": [
+        "Python",
+        "SQL",
+        "Apache Spark",
+        "Docker",
+        "Git",
+        "scikit-learn",
+        "PyTorch"
+      ],
+      "outils": [
+        "PostgreSQL",
+        "Linux",
+        "FastAPI"
+      ],
+      "transversales": [
+        "Travail en équipe",
+        "Résolution de problèmes",
+        "Rigueur"
+      ]
+    },
+    "experiences": [
+      {
+        "poste": "Stagiaire Data Engineer",
+        "entreprise": "Atlas Data Lab",
+        "lieu": "Agadir",
+        "type_contrat": "stage",
+        "date_debut": "2026-02",
+        "date_fin": "2026-07",
+        "en_cours": false,
+        "missions": [
+          "Nettoyage et structuration de jeux de données tabulaires et textuels en Python",
+          "Mise en place de traitements batch et automatisation de scripts de collecte"
+        ],
+        "realisations": [],
+        "technologies": [
+          "Python",
+          "pandas",
+          "SQL",
+          "Docker"
+        ]
+      }
     ],
-    "liens": {
-      "linkedin": "https://linkedin.com/in/youssef-elmansouri",
-      "github": "https://github.com/yelmansouri",
-      "portfolio": null
-    }
-  },
-  "resume_profil": {
-    "titre_cible": "Data Engineer / Data Scientist Junior",
-    "accroche": "Diplômé d'un Master en Data Analytics & IA, orienté pipelines de données, machine learning et déploiement cloud.",
-    "annees_experience_estimees": 1.5
-  },
-  "competences": {
-    "techniques_hard_skills": [
-      "Python",
-      "SQL",
-      "Apache Spark",
-      "Docker",
-      "Git",
-      "scikit-learn",
-      "PyTorch"
+    "formations": [
+      {
+        "diplome": "Master en Analyse de Données et Intelligence Artificielle (ADIA)",
+        "niveau": "Bac+5",
+        "etablissement": "Faculté des Sciences, Université Ibn Zohr",
+        "domaine": "Analyse de Données et Intelligence Artificielle",
+        "lieu": "Agadir",
+        "date_debut": "2025-09",
+        "date_fin": null,
+        "en_cours": true,
+        "mention": null
+      }
     ],
-    "outils_plateformes": [
-      "PostgreSQL",
-      "Linux",
-      "FastAPI"
+    "projets": [
+      {
+        "nom": "Pipeline ETL & Modèle Prédictif",
+        "description": "Conception d'un pipeline de traitement et d'évaluation de modèles sur des données réelles.",
+        "technologies": [
+          "Python",
+          "scikit-learn",
+          "PostgreSQL"
+        ],
+        "lien": null,
+        "date": null
+      }
     ],
-    "soft_skills": [
-      "Travail en équipe",
-      "Résolution de problèmes",
-      "Rigueur"
+    "certifications": [
+      {
+        "nom": "Data Science & Machine Learning Fundamentals",
+        "organisme": "DataCamp",
+        "date": "2026-05"
+      }
     ],
     "langues": [
       {
         "langue": "Arabe",
-        "niveau": "Natif"
+        "niveau": "natif"
       },
       {
         "langue": "Français",
-        "niveau": "Courant"
+        "niveau": "C1"
       },
       {
         "langue": "Anglais",
-        "niveau": "Professionnel"
+        "niveau": "B2"
       }
-    ]
+    ],
+    "informations_pratiques": {
+      "permis_conduire": null,
+      "mobilite": "Agadir, Casablanca",
+      "disponibilite": null
+    },
+    "centres_interet": []
   },
-  "experiences": [
-    {
-      "poste": "Stagiaire Data Engineer",
-      "entreprise": "Atlas Data Lab",
-      "secteur": "Conseil & Data",
-      "ville": "Agadir",
-      "date_debut": "2026-02",
-      "date_fin": "2026-07",
-      "en_cours": false,
-      "missions": [
-        "Nettoyage et structuration de jeux de données tabulaires et textuels en Python",
-        "Mise en place de traitements batch et automatisation de scripts de collecte"
-      ],
-      "technologies_utilisees": [
-        "Python",
-        "pandas",
-        "SQL",
-        "Docker"
-      ]
-    }
-  ],
-  "formations": [
-    {
-      "diplome": "Master en Analyse de Données et Intelligence Artificielle (ADIA)",
-      "etablissement": "Faculté des Sciences, Université Ibn Zohr",
-      "ville": "Agadir",
-      "date_debut": "2025-09",
-      "date_fin": null,
-      "en_cours": true,
-      "mention": null
-    }
-  ],
-  "projets": [
-    {
-      "titre": "Pipeline ETL & Modèle Prédictif",
-      "contexte": "Projet académique",
-      "description": "Conception d'un pipeline de traitement et d'évaluation de modèles sur des données réelles.",
-      "technologies": [
-        "Python",
-        "scikit-learn",
-        "PostgreSQL"
-      ]
-    }
-  ],
-  "certifications": [
-    {
-      "intitule": "Data Science & Machine Learning Fundamentals",
-      "organisme": "DataCamp",
-      "date_obtention": "2026-05"
-    }
-  ],
   "texte_brut_nettoye": "Youssef El Mansouri Agadir Maroc Expérience Stagiaire Data Engineer Atlas Data Lab Nettoyage et structuration de jeux de données"
 }
 ```

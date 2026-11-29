@@ -1,70 +1,121 @@
-# Entretien Garanti - Agent IA de Candidature Automatique
+# 🎯 Entretien Garanti — Agent IA de Candidature Automatique
 
-Prototype d'agent IA conçu pour automatiser et optimiser la recherche d'emploi : analyse et parsing de CV, collecte et matching d'offres d'emploi, génération de lettres de motivation personnalisées et suivi intelligent jusqu'au premier entretien.
+> **Prototype d'agent IA** : Analyse intelligente de CV, scraping & matching d'offres d'emploi, génération de lettres de motivation personnalisées par LLM et suivi automatisé jusqu'au premier entretien.
 
 ---
 
-## 📁 Architecture du Projet
+## 🏛️ Architecture Globale du Projet
 
 ```text
 entretien-garanti/
 │
-├── backend/
-│   ├── app/
-│   │   ├── main.py              # Point d'entrée de l'API FastAPI
-│   │   ├── core/                 # Configuration, sécurité, constantes
-│   │   ├── database/             # Connexion DB (SQLAlchemy) et sessions
-│   │   ├── models/               # Modèles de données ORM
-│   │   ├── schemas/              # Schémas Pydantic (validation entrée/sortie)
-│   │   ├── routers/              # Endpoints API (auth, cv, offres, candidatures)
-│   │   ├── services/             # Logique métier (IA, parsing, matching, scraper)
-│   │   └── utils/                # Fonctions utilitaires partagées
+├── ⚙️ CONFIGURATION & DÉPLOIEMENT
+│   ├── .git/                  ─── Historique et synchronisation avec GitHub
+│   ├── .gitignore             ─── Fichiers exclus du versionnement (secrets, venv, caches)
+│   ├── .env                   ─── Clés privées locales (API LLM, Database — JAMAIS pushé)
+│   ├── .env.example           ─── Modèle public des variables d'environnement à remplir
+│   ├── docker-compose.yml     ─── Déploiement 1-clic : Backend FastAPI + Base PostgreSQL
+│   └── README.md              ─── Documentation officielle et guide de prise en main
+│
+├── 🧠 BACKEND (API & INTELLIGENCE ARTIFICIELLE)
+│   ├── Dockerfile             ─── Image Docker basée sur ghcr.io/aitsmainabderrahim/camoufox-base:latest
+│   ├── requirements.txt       ─── Dépendances (FastAPI, SQLAlchemy, spaCy, Camoufox, scikit-learn...)
 │   │
-│   ├── tests/                    # Tests unitaires et d'intégration
-│   ├── Dockerfile                # Image Docker pour le backend
-│   ├── .dockerignore             # Fichiers exclus du build Docker
-│   └── requirements.txt          # Dépendances Python
+│   ├── 📁 app/                ─── Code source de l'application FastAPI
+│   │   ├── main.py            ─── Point d'entrée de l'API (initialisation, CORS, routes)
+│   │   │
+│   │   ├── 🔐 core/           ─── Configuration globale, tokens JWT & hachage bcrypt
+│   │   ├── 🗄️ database/       ─── Connexion SQLAlchemy, sessions & transactions
+│   │   ├── 📊 models/         ─── Tables ORM en base de données (User, CV, Offre, Candidature)
+│   │   ├── 🛡️ schemas/        ─── Validation stricte des données entrantes/sortantes (Pydantic)
+│   │   ├── 🌐 routers/        ─── Endpoints de l'API (/auth, /cv, /jobs, /applications)
+│   │   │
+│   │   ├── ⚡ services/       ─── Cœur métier : collecte (E5), matching candidat/offre & appels LLMs
+│   │   │
+│   │   ├── 📄 nlp/            ─── Traitement du Langage Naturel & Extraction de CV
+│   │   │   ├── parser/        ─── Extraction PDF/DOCX, nettoyage & structuration du profil
+│   │   │   └── schemas/       ─── Schémas de données dédiés aux CVs parsés
+│   │   │
+│   │   └── 🛠️ utils/          ─── Fonctions utilitaires transversales (fichiers, dates...)
+│   │
+│   └── 🧪 tests/              ─── Tests automatisés unitaires et d'intégration (Pytest)
 │
-├── frontend/                     # Interface utilisateur (React / Vue / Streamlit)
-│
-├── docker-compose.yml            # Orchestration des conteneurs (Backend, DB, etc.)
-├
-├── .env.example                  # Modèle de configuration des variables
-├── .gitignore                    # Fichiers exclus du contrôle de version
-└── README.md                     # Documentation du projet
+└── 💻 FRONTEND (INTERFACE UTILISATEUR)
+    └── frontend/              ─── Interface graphique interactive
 ```
+
+## 🧭 Rôles par Pôle de Compétences
+
+| Pôle | Dossiers concernés | Missions principales |
+| :--- | :--- | :--- |
+| **🔐 Auth & Sécurité** | `core/`, `routers/auth.py` | Inscription, connexion, gestion des tokens JWT et hachage. |
+| **🗄️ Base de Données** | `models/`, `database/` | Conception des tables, relations, requêtes et migrations. |
+| **📄 Analyse NLP / CV** | `nlp/parser/`, `nlp/schemas/` | Extraction automatique des compétences, expériences et formations. |
+| **📡 Ingestion Offres (E5)** | `services/collecteur_offres.py`, `services/camoufox_client.py` | Collecte multi-sources (Rekrute, Emploi.ma, LinkedIn), nettoyage et déduplication SHA-256. |
+| **🤖 IA, Matching & LLM**| `services/` | Calcul du score de pertinence et génération de la lettre de motivation. |
+| **🌐 API & Orchestration** | `routers/`, `main.py` | Exposition des routes pour le frontend et logique de la règle d'arrêt. |
+| **🎨 Frontend** | `frontend/` | Écrans d'upload, dashboard de suivi des candidatures et statuts. |
 
 ---
 
-## 🚀 Installation locale (Backend & Collecteur Camoufox)
+## 🚀 Démarrage Rapide
 
-1. **Créer et activer l'environnement virtuel Python :**
-   ```bash
-   python -m venv .venv
-   # Windows (PowerShell)
-   .\.venv\Scripts\Activate.ps1
-   # Linux / macOS
-   source .venv/bin/activate
+Si le fichier `.env` n'existe pas, créez-le à partir de `.env.example`, puis remplacez `SECRET_KEY` et les identifiants PostgreSQL par des valeurs locales. Ne partagez pas et ne versionnez pas `.env`.
+
+### Option A — Avec Docker Compose (Recommandé)
+Le `backend/Dockerfile` s'appuie sur l'image de base pré-compilée **`ghcr.io/aitsmainabderrahim/camoufox-base:latest`** (embarquant Python et le navigateur anti-détection Camoufox) avec `shm_size: "1gb"` dans `docker-compose.yml` :
+
+```bash
+docker compose up --build
+```
+- Vérification de l'API : [http://localhost:8000/health](http://localhost:8000/health) — réponse attendue : `{"status":"ok"}`
+- Documentation Swagger : [http://localhost:8000/docs](http://localhost:8000/docs)
+- Documentation Redoc : [http://localhost:8000/redoc](http://localhost:8000/redoc)
+
+L'URL `DATABASE_URL` du fichier `.env` doit utiliser le nom de service `db` et le port `5432` dans Docker.
+
+### Vérifier l'authentification
+
+Dans Swagger :
+
+1. Appelez `POST /api/v1/auth/register` avec un e-mail et un mot de passe d'au moins 8 caractères :
+   ```json
+   {
+     "email": "test@example.com",
+     "password": "motdepasse123",
+     "full_name": "Test"
+   }
    ```
+   La réponse attendue est `201 Created`.
+2. Appelez `POST /api/v1/auth/login` avec le formulaire `username` et `password`. Utilisez l'e-mail comme `username`; la réponse contient `access_token`.
+3. Cliquez sur **Authorize**, renseignez les identifiants OAuth2 ou le jeton reçu, puis appelez `GET /api/v1/auth/me`. La réponse doit contenir l'e-mail inscrit.
 
-2. **Installer les dépendances Python :**
-   ```bash
-   cd backend
-   pip install -r requirements.txt
-   ```
+### Option B — En Local (Backend & Collecteur E5)
+```bash
+# 1. Démarrer PostgreSQL avec Docker
+docker compose up -d db
 
-3. **Télécharger le binaire navigateur Camoufox en local :**
-   ```bash
-   python -m camoufox fetch
-   ```
+# 2. Environnement virtuel
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1   # Windows PowerShell
+# source .venv/bin/activate    # Linux / macOS
 
-4. **Lancer la base de données et le backend (build local Docker) :**
-   ```bash
-   docker compose up -d --build
-   ```
+# 3. Dépendances & binaire navigateur Camoufox
+pip install -r backend/requirements.txt
+python -m camoufox fetch
 
-5. **Exécuter le collecteur d'offres ou les tests :**
-   ```bash
-   python -m pytest backend/tests/test_collecteur_offres.py -v
-   ```
+# 4. Configurer DATABASE_URL pour l'accès depuis Windows, avec localhost:5433
+#    et les mêmes identifiants que POSTGRES_USER / POSTGRES_PASSWORD.
+$env:DATABASE_URL = "postgresql+psycopg2://admin:ChangeMoi_12345@localhost:5433/entretien_garanti"
 
+# 5. Lancer l'API depuis backend/
+cd backend
+uvicorn app.main:app --reload
+```
+
+### 📡 Module E5 — Collecteur d'offres multi-sources
+- **Sources :** Rekrute.com (`requests` + backoff), Emploi.ma (Camoufox anti-Cloudflare), LinkedIn (Camoufox + cookies `LINKEDIN_LI_AT` / `LINKEDIN_JSESSION`) et fallback automatique sur `data/offres_demo.json`.
+- **Exécution des tests du collecteur :**
+  ```bash
+  python -m pytest backend/tests/test_collecteur_offres.py -v
+  ```

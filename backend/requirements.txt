@@ -1,50 +1,66 @@
-# Framework API
+
+# ==========================================
+# 1. FRAMEWORK API
+# ==========================================
 fastapi>=0.110.0
 uvicorn[standard]>=0.28.0
-pydantic>=2.6.0
-pydantic-settings>=2.2.0
 
-# Base de données & ORM
+# ==========================================
+# 2. VALIDATION ET CONFIGURATION
+# ==========================================
+pydantic>=2.6.0
+email-validator>=2.1.0
+pydantic-settings>=2.2.0
+python-dotenv>=1.0.1
+
+# ==========================================
+# 3. BASE DE DONNEES - POSTGRESQL
+# ==========================================
 SQLAlchemy>=2.0.28
 psycopg2-binary>=2.9.9
 alembic>=1.13.1
-# Authentification & Sécurité
+
+# ==========================================
+# 4. AUTHENTIFICATION ET SECURITE
+# ==========================================
 python-jose[cryptography]>=3.3.0
-passlib[bcrypt]>=1.7.4
+bcrypt>=4.1
 python-multipart>=0.0.9
-# Extraction de documents (CV)
+
+# ==========================================
+# 5. EXTRACTION DES CV (PDF / DOCX)
+# ==========================================
 pdfplumber>=0.11.0
 python-docx>=1.1.0
-# IA & LLM & Matching
-google-generativeai>=0.4.1
+
+# ==========================================
+# 6. IA, NLP ET MATCHING
+# ==========================================
+google-genai
 openai>=1.14.0
-scikit-learn>=1.4.1.post1
+scikit-learn>=1.4.1
 numpy>=1.26.4
-# Collecte & Scraping / Requêtes
+pandas
+spacy
+sentence-transformers
+
+# ==========================================
+# 7. COLLECTE ET SCRAPING
+# ==========================================
 requests>=2.31.0
 beautifulsoup4>=4.12.3
 lxml>=5.0.0
 camoufox[geoip]>=0.4.0
 playwright>=1.40.0
 httpx>=0.27.0
-# Génération de documents
+
+# ==========================================
+# 8. GENERATION DE DOCUMENTS
+# ==========================================
 reportlab>=4.1.0
-# Utilitaires & Tests
-python-dotenv>=1.0.1
+
+# ==========================================
+# 9. TESTS
+# ==========================================
 pytest>=8.1.1
 pytest-asyncio>=0.23.6
-fastapi
-uvicorn[standard]
-python-multipart
-pdfplumber
-python-docx
-spacy
-sentence-transformers
-scikit-learn
-pandas
-numpy
-pydantic
-python-dotenv
-sqlalchemy
-pymysql
-pytest

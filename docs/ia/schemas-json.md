@@ -1,6 +1,6 @@
 # Format JSON du profil CV (`ProfilCV` v1.0)
 
-Sert à : définir exactement ce que le LLM renvoie quand il lit un CV. Pour : E4, E1, E2, E3, E5, E6. Version 1.2 (pays, valeurs vides), 2026-11-20. Code : [`backend/app/schemas/cv.py`](../../backend/app/schemas/cv.py). Questions à E3 et E5 : [demandes-aux-autres-roles.md](demandes-aux-autres-roles.md).
+Sert à : définir exactement ce que le LLM renvoie quand il lit un CV. Pour : E4, E1, E2, E3, E5, E6. Version 1.3 (stockage dans l'enveloppe ParsedCVSchema), 2026-11-28. Code : [`backend/app/schemas/cv.py`](../../backend/app/schemas/cv.py). Questions à E3 et E5 : [demandes-aux-autres-roles.md](demandes-aux-autres-roles.md).
 
 **Le LLM recopie le CV dans des cases. Il n'invente rien, ne rédige rien, ne calcule rien.** Une information absente vaut `null` (ou `[]` pour une liste), jamais `""` : le code remplace les `""` restants et retire les éléments vides.
 
@@ -68,7 +68,7 @@ Avec le prompt v2, le modèle remplit `niveau` **seulement s'il est écrit** dan
 
 ## Qui utilise quoi
 
-E5 fournit le texte du CV ; l'extraction remplit `ProfilCV` via [`llm_client`](llm-client.md). E3 stocke le profil (identité séparée). E1 et E2 l'exposent et l'affichent, et l'utilisateur peut le corriger. E6 vérifie la validation, l'absence d'invention et l'absence de données interdites.
+E5 fournit le texte du CV ; l'extraction remplit `ProfilCV` via [`llm_client`](llm-client.md). E3 stocke le profil dans l'enveloppe `ParsedCVSchema` : identifiants, statut, métadonnées et texte nettoyé sont remplis par le code, et `profil` contient ce `ProfilCV` (colonne JSONB `profil` de la table `profils`, voir [SPECIFICATIONS_PARSEUR_CV.md](../SPECIFICATIONS_PARSEUR_CV.md)). E1 et E2 l'exposent et l'affichent, et l'utilisateur peut le corriger. E6 vérifie la validation, l'absence d'invention et l'absence de données interdites.
 
 ## Autres sorties du LLM (brouillons v0)
 
