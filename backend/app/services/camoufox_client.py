@@ -657,6 +657,59 @@ def fetch_linkedin(url: str, li_at: str = "",
 # ─────────────────────────────────────────────────────────────────────────────
 # Disponibilité
 # ─────────────────────────────────────────────────────────────────────────────
+def fetch_recherche(url: str, mot: str, cookies=None,
+                    headless: Any = None,
+                    challenge_timeout: int = 90,
+                    timeout: int = 60,
+                    proxy: Optional[str] = None,
+                    profile: Optional[str] = "auto") -> tuple[str, str, Optional[str]]:
+    """Ouvre `url`, tape `mot` dans le champ de recherche du site, valide (Entrée).
+
+    Retourne (html, url_finale, blocage). Utile quand les paramètres d'URL de recherche du site
+    sont inconnus : l'URL finale permet ensuite de les réutiliser directement.
+    """
+    prof = _profile_dir("emploi") if profile == "auto" else profile
+    norm = normalize_cookies(cookies, url)
+    selecteurs = ("input[type='search']", "input[name*='keyword' i]", "input[name*='search' i]",
+                  "input[name*='key' i]", "input[id*='search' i]", "input[placeholder*='echerch' i]",
+                  "input[placeholder*='mot' i]", "input[type='text']")
+
+    async def work(page):
+        r = await _drive_and_wait(page, url, norm, challenge_timeout, timeout)
+        if r.block_reason:
+            return r.html, r.final_url, r.block_reason
+        champ = None
+        for sel in selecteurs:
+            with suppress(Exception):
+                for el in await page.query_selector_all(sel):
+                    if await el.is_visible():
+                        champ = el
+                        break
+            if champ is not None:
+                break
+        if champ is None:
+            journal.warning("[camoufox] Aucun champ de recherche visible sur %s", url)
+            return r.html, r.final_url, None
+        try:
+            await champ.click()
+            await champ.fill("")
+            await champ.type(mot, delay=random.randint(70, 150))
+            await asyncio.sleep(random.uniform(0.5, 1.2))
+            await champ.press("Enter")
+        except Exception as e:
+            journal.warning("[camoufox] Saisie dans le champ de recherche échouée : %s", e)
+            return r.html, r.final_url, None
+        with suppress(Exception):
+            await page.wait_for_load_state("domcontentloaded", timeout=30_000)
+        with suppress(Exception):
+            await page.wait_for_load_state("networkidle", timeout=10_000)
+        await _dom_stable(page)
+        html = await _content(page)
+        return html, page.url, detect_block(None, html)
+
+    return _run(_with_page(work, headless, proxy, prof))
+
+
 def fetch_pages(urls: list[str],
                 headless: Any = None,
                 proxy: Optional[str] = None,
