@@ -11,8 +11,12 @@ ENV PYTHONUNBUFFERED=1
 # Installer les dépendances
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir --retries 10 --timeout 60 -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip \
+    && pip install --retries 10 --timeout 120 torch --index-url https://download.pytorch.org/whl/cpu
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --retries 10 --timeout 120 -r requirements.txt
 
 # Copier le code source
 COPY . .

@@ -1,16 +1,20 @@
 """Tests d'intégration PostgreSQL des contraintes et règles métier."""
 
 from collections.abc import Iterator
+from datetime import datetime
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.deps import get_current_user
 from app.database.base import Base
 from app.database.connection import engine
+from app.database.session import get_db
 from app.models import (
     Candidature,
     Formule,
@@ -20,7 +24,16 @@ from app.models import (
     Utilisateur,
     UtilisationFormule,
 )
+from app.routers import matching as matching_module
+from app.routers.auth import router as auth_router
+from app.routers.matching import router as matching_router
+from app.routers.offres import router as offres_router
+from app.schemas.matching import ResultatMatching
 from app.services.application_manager import mettre_a_jour_statut
+from app.services.matching_persistence import (
+    enregistrer_collecte_et_matchings,
+    sauvegarder_offres_collectees,
+)
 from app.services.plan_manager import incrementer_lettres, incrementer_offres
 
 FORMULES_TEST = (
@@ -278,6 +291,144 @@ def test_quota_premium_est_illimite(db: Session) -> None:
     for _ in range(30):
         incrementer_lettres(db, user)
         incrementer_offres(db, user)
+
+
+def test_auth_utilise_la_table_utilisateurs(db: Session) -> None:
+    app = FastAPI()
+    app.include_router(auth_router)
+    app.dependency_overrides[get_db] = lambda: db
+
+    with TestClient(app) as client:
+        inscription = client.post(
+            "/auth/register",
+            json={
+                "email": "auth@example.com",
+                "password": "motdepasse123",
+                "full_name": "Salma El Mansouri",
+            },
+        )
+        assert inscription.status_code == 201
+        utilisateur = inscription.json()
+        assert utilisateur["id"].startswith("USR-")
+        assert utilisateur["full_name"] == "Salma El Mansouri"
+        assert db.scalar(
+            select(Utilisateur).where(Utilisateur.email == "auth@example.com")
+        )
+
+        connexion = client.post(
+            "/auth/login",
+            data={"username": "auth@example.com", "password": "motdepasse123"},
+        )
+        assert connexion.status_code == 200
+        token = connexion.json()["access_token"]
+
+        profil = client.get(
+            "/auth/me", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert profil.status_code == 200
+        assert profil.json()["id"] == utilisateur["id"]
+
+
+def test_routes_offres_et_matching_persistent_les_donnees(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = _utilisateur(db, "e3@example.com")
+    profil = _profil(db, user)
+    app = FastAPI()
+    app.include_router(offres_router)
+    app.include_router(matching_router)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    def calcul_matching(
+        profil_recu: Profil, offres: list[Offre]
+    ) -> list[ResultatMatching]:
+        assert profil_recu.id_profil == profil.id_profil
+        return [
+            ResultatMatching(
+                offre_id=offres[0].id_offre,
+                score=82,
+                cosinus=0.63,
+                explication="Compatibilité élevée.",
+            )
+        ]
+
+    monkeypatch.setattr(matching_module, "calculer_matching", calcul_matching)
+
+    with TestClient(app) as client:
+        collecte = client.post(
+            "/offres/collecte",
+            json=[
+                {
+                    "source": "emploi.ma",
+                    "reference_externe": "OFF-E3-001",
+                    "url": "https://example.test/offre/001",
+                    "titre": "Ingénieur Python",
+                    "entreprise": "Entreprise Test",
+                    "description": "Développement Python et API FastAPI.",
+                    "competences_demandees": ["Python", "FastAPI"],
+                    "date_collecte": "2026-11-25T20:08:22Z",
+                }
+            ],
+        )
+        assert collecte.status_code == 200
+        assert collecte.json()["offres_enregistrees"] == 1
+
+        matching = client.post("/matching/lancer")
+        assert matching.status_code == 200
+        assert matching.json()[0]["score"] == 82
+
+    offre = db.scalar(
+        select(Offre).where(Offre.reference_externe == "OFF-E3-001")
+    )
+    assert offre is not None
+    assert offre.date_collecte == datetime(2026, 11, 25, 20, 8, 22)
+    score = db.scalar(
+        select(MatchingResultat).where(
+            MatchingResultat.id_profil == profil.id_profil
+        )
+    )
+    assert score is not None
+    assert score.score_matching == 82
+
+
+def test_collecte_est_dedoublonnee_et_scores_sont_persistes(db: Session) -> None:
+    user = _utilisateur(db)
+    profil = _profil(db, user)
+    offre_collectee = {
+        "id_offre": "OFF-001",
+        "source": "emploi.ma",
+        "titre_poste": "Ingénieur Python",
+        "nom_entreprise": "Entreprise Test",
+        "description_texte": "Développement Python et API FastAPI.",
+        "competences_exigees": ["Python", "FastAPI"],
+        "ville": "Casablanca",
+        "url_source": "https://example.test/offre/001",
+    }
+
+    pipeline = enregistrer_collecte_et_matchings(
+        db,
+        profil,
+        [offre_collectee, offre_collectee],
+        [
+            ResultatMatching(
+                offre_id="OFF-001",
+                score=82,
+                cosinus=0.63,
+                explication="Compatibilité élevée : 82/100.",
+                competences_communes=["Python"],
+                competences_manquantes=["FastAPI"],
+            )
+        ],
+        creer_candidatures=True,
+    )
+
+    assert len(pipeline["offres"]) == 2
+    assert len({offre.id_offre for offre in pipeline["offres"]}) == 1
+    assert len(pipeline["matchings"]) == 1
+    assert pipeline["matchings"][0].score_matching == 82
+    assert pipeline["matchings"][0].details["competences_manquantes"] == ["FastAPI"]
+    assert len(pipeline["candidatures"]) == 1
 
 
 @pytest.mark.parametrize(

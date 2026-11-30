@@ -1,5 +1,6 @@
 """Création du schéma et initialisation idempotente des formules."""
 
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.database.base import Base
@@ -36,7 +37,12 @@ FORMULES_PAR_DEFAUT = (
 
 
 def init_db() -> None:
-    """Crée les tables et ajoute les formules manquantes sans les écraser."""
+    """Supprime l'ancienne table users et ses comptes.
+
+    Initialise ensuite le schéma unifié.
+    """
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS users"))
     Base.metadata.create_all(bind=engine)
     with SessionLocal.begin() as db:
         db.execute(

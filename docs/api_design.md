@@ -42,7 +42,7 @@ Section 1, tâche E1 (Backend) : structure globale des routes et diagramme de s�
 
 | Méthode | Route | Description | Auth |
 |---|---|---|---|
-| POST | `/offres/collecte` | Lancer la collecte (scraper / API / jeu de démo) | Oui |
+| POST | `/offres/collecte` | Recevoir un lot normalisé du collecteur et sauvegarder/dédupliquer les offres | Oui |
 | GET | `/offres` | Lister les offres (filtres : `ville`, `poste`, pagination) | Oui |
 | GET | `/offres/{offre_id}` | Détail d'une offre | Oui |
 
@@ -50,9 +50,21 @@ Section 1, tâche E1 (Backend) : structure globale des routes et diagramme de s�
 
 | Méthode | Route | Description | Auth |
 |---|---|---|---|
-| POST | `/matching/lancer` | Calculer les scores profil/offres (similarité cosinus) | Oui |
+| POST | `/matching/lancer` | Calculer et enregistrer les scores du profil connecté pour les offres sauvegardées | Oui |
 | GET | `/matching/recommandations` | Offres recommandées triées par score (filtres `ville`, `poste`) | Oui |
 | GET | `/matching/{offre_id}/explication` | Explication du score pour une offre | Oui |
+
+#### Persistance E3
+
+- `POST /api/v1/offres/collecte` reçoit un tableau JSON d'offres au format `NormalizedOffer`
+  envoyé par le collecteur. Les alias du format SQL sont également acceptés, par exemple
+  `reference_externe`, `titre`, `entreprise`, `description` et `url`. L'API valide les données
+  obligatoires et insère ou met à jour les lignes `offres` à partir de `(source, id_offre)`.
+- `POST /api/v1/matching/lancer` ne nécessite pas de corps JSON. Il calcule les scores des
+  offres enregistrées pour le profil de l'utilisateur connecté, puis insère ou actualise
+  les lignes `matching_resultats`.
+- Une candidature n'est pas créée automatiquement pour chaque recommandation. Lorsqu'une
+  candidature existe, elle référence le score via `candidatures.id_matching`.
 
 ### Candidatures (`routers/candidatures.py`)
 
