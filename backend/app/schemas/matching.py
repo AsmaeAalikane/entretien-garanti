@@ -8,6 +8,8 @@ Documentation : docs/ia/matching.md.
 
 from __future__ import annotations
 
+from datetime import date
+from typing import Any
 from typing import Optional, Union
 
 from pydantic import BaseModel, Field
@@ -30,3 +32,31 @@ class ResultatMatching(BaseModel):
     ville_correspond: Optional[bool] = Field(
         None, description="Ville de l'offre = ville ou mobilité du profil ; null si inconnu")
     explication: str = Field(..., description="Phrase en français simple, écrite à partir des faits ci-dessus")
+
+
+class OffreRecommandee(BaseModel):
+    """Offre persistée recommandée pour le profil connecté."""
+
+    id_matching: int
+    id_offre: int
+    titre: str
+    entreprise: str
+    ville: str | None
+    type_contrat: str | None
+    mode_travail: str | None
+    date_limite: date | None
+    url: str
+    score_matching: float
+    explication_score: str | None
+    details: dict[str, Any] | None
+    deja_candidat: bool
+
+
+class ReponseRecommandations(BaseModel):
+    """Résultats paginés de la consultation des recommandations."""
+
+    total: int
+    limit: int
+    offset: int
+    items: list[OffreRecommandee]
+    message: str | None = None
