@@ -1,14 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.database.session import get_db
 from app.models import Offre, Profil, Utilisateur
-from app.schemas.matching import ResultatMatching
+from app.schemas.matching import ReponseRecommandations, ResultatMatching
 from app.services.matching import MatchingIndisponible, calculer_matching
 from app.services.matching_persistence import sauvegarder_matchings
 from app.services.plan_manager import verifier_fonctionnalite
+from app.services.recommandations import (
+    ProfilMatchingIntrouvable,
+    lister_recommandations,
+)
 
 router = APIRouter(prefix="/matching", tags=["Matching"])
 
@@ -41,3 +46,20 @@ def lancer_matching(
     sauvegarder_matchings(db, profil, resultats, offres_persistees=offres)
     db.commit()
     return resultats
+
+
+@router.get("/recommandations", response_model=ReponseRecommandations)
+def obtenir_recommandations(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: Utilisateur = Depends(get_current_user),
+) -> ReponseRecommandations:
+    """Liste les recommandations persistées du profil connecté."""
+    try:
+        return lister_recommandations(db, current_user, limit, offset)
+    except ProfilMatchingIntrouvable as erreur:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(erreur),
+        ) from erreur
