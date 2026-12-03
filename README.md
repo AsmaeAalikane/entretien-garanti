@@ -18,8 +18,8 @@ entretien-garanti/
 │   └── README.md              ─── Documentation officielle et guide de prise en main
 │
 ├── 🧠 BACKEND (API & INTELLIGENCE ARTIFICIELLE)
-│   ├── Dockerfile             ─── Image Docker conteneurisée pour Python 3.12
-│   ├── requirements.txt       ─── Dépendances (FastAPI, SQLAlchemy, spaCy, scikit-learn...)
+│   ├── Dockerfile             ─── Image Docker basée sur ghcr.io/aitsmainabderrahim/camoufox-base:latest
+│   ├── requirements.txt       ─── Dépendances (FastAPI, SQLAlchemy, spaCy, Camoufox, scikit-learn...)
 │   │
 │   ├── 📁 app/                ─── Code source de l'application FastAPI
 │   │   ├── main.py            ─── Point d'entrée de l'API (initialisation, CORS, routes)
@@ -30,7 +30,7 @@ entretien-garanti/
 │   │   ├── 🛡️ schemas/        ─── Validation stricte des données entrantes/sortantes (Pydantic)
 │   │   ├── 🌐 routers/        ─── Endpoints de l'API (/auth, /cv, /jobs, /applications)
 │   │   │
-│   │   ├── ⚡ services/       ─── Cœur métier : matching candidat/offre & appels aux LLMs
+│   │   ├── ⚡ services/       ─── Cœur métier : collecte (E5), matching candidat/offre & appels LLMs
 │   │   │
 │   │   ├── 📄 nlp/            ─── Traitement du Langage Naturel & Extraction de CV
 │   │   │   ├── parser/        ─── Extraction PDF/DOCX, nettoyage & structuration du profil
@@ -51,6 +51,7 @@ entretien-garanti/
 | **🔐 Auth & Sécurité** | `core/`, `routers/auth.py` | Inscription, connexion, gestion des tokens JWT et hachage. |
 | **🗄️ Base de Données** | `models/`, `database/` | Conception des tables, relations, requêtes et migrations. |
 | **📄 Analyse NLP / CV** | `nlp/parser/`, `nlp/schemas/` | Extraction automatique des compétences, expériences et formations. |
+| **📡 Ingestion Offres (E5)** | `services/collecteur_offres.py`, `services/camoufox_client.py` | Collecte multi-sources (Rekrute, Emploi.ma, LinkedIn), nettoyage et déduplication SHA-256. |
 | **🤖 IA, Matching & LLM**| `services/` | Calcul du score de pertinence et génération de la lettre de motivation. |
 | **🌐 API & Orchestration** | `routers/`, `main.py` | Exposition des routes pour le frontend et logique de la règle d'arrêt. |
 | **🎨 Frontend** | `frontend/` | Écrans d'upload, dashboard de suivi des candidatures et statuts. |
@@ -62,6 +63,8 @@ entretien-garanti/
 Si le fichier `.env` n'existe pas, créez-le à partir de `.env.example`, puis remplacez `SECRET_KEY` et les identifiants PostgreSQL par des valeurs locales. Ne partagez pas et ne versionnez pas `.env`.
 
 ### Option A — Avec Docker Compose (Recommandé)
+Le `backend/Dockerfile` s'appuie sur l'image de base pré-compilée **`ghcr.io/aitsmainabderrahim/camoufox-base:latest`** (embarquant Python et le navigateur anti-détection Camoufox) avec `shm_size: "1gb"` dans `docker-compose.yml` :
+
 ```bash
 docker compose up --build
 ```
@@ -87,23 +90,32 @@ Dans Swagger :
 2. Appelez `POST /api/v1/auth/login` avec le formulaire `username` et `password`. Utilisez l'e-mail comme `username`; la réponse contient `access_token`.
 3. Cliquez sur **Authorize**, renseignez les identifiants OAuth2 ou le jeton reçu, puis appelez `GET /api/v1/auth/me`. La réponse doit contenir l'e-mail inscrit.
 
-### Option B — En Local
+### Option B — En Local (Backend & Collecteur E5)
 ```bash
 # 1. Démarrer PostgreSQL avec Docker
 docker compose up -d db
 
 # 2. Environnement virtuel
-python -m venv venv
-venv\Scripts\activate      # Windows
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1   # Windows PowerShell
+# source .venv/bin/activate    # Linux / macOS
 
-# 3. Dépendances
+# 3. Dépendances & binaire navigateur Camoufox
 pip install -r backend/requirements.txt
+python -m camoufox fetch
 
 # 4. Configurer DATABASE_URL pour l'accès depuis Windows, avec localhost:5433
 #    et les mêmes identifiants que POSTGRES_USER / POSTGRES_PASSWORD.
 $env:DATABASE_URL = "postgresql+psycopg2://admin:ChangeMoi_12345@localhost:5433/entretien_garanti"
 
-# 5. Lancer l'API depuis la racine du projet
+# 5. Lancer l'API depuis backend/
 cd backend
 uvicorn app.main:app --reload
 ```
+
+### 📡 Module E5 — Collecteur d'offres multi-sources
+- **Sources :** Rekrute.com (`requests` + backoff), Emploi.ma (Camoufox anti-Cloudflare), LinkedIn (Camoufox + cookies `LINKEDIN_LI_AT` / `LINKEDIN_JSESSION`) et fallback automatique sur `data/offres_demo.json`.
+- **Exécution des tests du collecteur :**
+  ```bash
+  python -m pytest backend/tests/test_collecteur_offres.py -v
+  ```

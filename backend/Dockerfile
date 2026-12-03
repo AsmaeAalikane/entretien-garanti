@@ -1,5 +1,5 @@
-# Image Python
-FROM python:3.12-slim
+# Image de base pré-compilée avec Python et Camoufox
+FROM ghcr.io/aitsmainabderrahim/camoufox-base:latest
 
 # Dossier de travail
 WORKDIR /app
@@ -8,7 +8,13 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-# Installer les dépendances
+# Dépendances système pour PostgreSQL (psycopg2) et compilation éventuelle
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Installer les dépendances Python
 COPY requirements.txt .
 
 RUN --mount=type=cache,target=/root/.cache/pip \

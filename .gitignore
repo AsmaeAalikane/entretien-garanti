@@ -50,3 +50,10 @@ storage/
 *.log
 
 data/cvs/
+data/offres_collectees.json
+data/cache_offres_live.json
+
+
+data/camoufox_profile/
+data/debug/
+.camoufox/

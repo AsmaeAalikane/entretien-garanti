@@ -38,11 +38,19 @@ services:
 
     restart: unless-stopped
 
+    shm_size: "1gb"
+
     ports:
       - "8000:8000"
 
     env_file:
-      - .env
+      - path: .env
+        required: false
+
+    environment:
+      - LINKEDIN_LI_AT=${LINKEDIN_LI_AT:-}
+      - LINKEDIN_JSESSION=${LINKEDIN_JSESSION:-}
+      - SCRAPER_PROXY=${SCRAPER_PROXY:-}
 
     volumes:
       - ./backend:/app
