@@ -1,6 +1,9 @@
 """Modèle ORM des scores de correspondance profil-offre."""
 
+from typing import Any
+
 from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, Integer, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -32,6 +35,7 @@ class MatchingResultat(Base):
     )
     score_matching: Mapped[float] = mapped_column(Float, nullable=False)
     explication_score: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     profil: Mapped["Profil"] = relationship(back_populates="matching_resultats")
     offre: Mapped["Offre"] = relationship(back_populates="matching_resultats")

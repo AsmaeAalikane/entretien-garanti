@@ -18,7 +18,7 @@ class UserCreate(BaseModel):
 
 
 class UserOut(BaseModel):
-    id: int
+    id: str
     email: EmailStr
     full_name: str | None = None
     created_at: datetime | None = None

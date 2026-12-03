@@ -1,13 +1,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.database.session import Base, engine
-from app.models import user  # noqa: F401  (enregistre le modèle avant create_all)
-from app.routers import auth
+from app.database.init_db import init_db
+from app.routers import auth, matching, offres
 
-# Provisoire : création des tables au démarrage.
-# Sera remplacé par les migrations Alembic (travail de E3).
-Base.metadata.create_all(bind=engine)
+init_db()
 
 app = FastAPI(title="Entretien Garanti API", version="0.1.0")
 
@@ -21,6 +18,8 @@ app.add_middleware(
 
 API_PREFIX = "/api/v1"
 app.include_router(auth.router, prefix=API_PREFIX)
+app.include_router(offres.router, prefix=API_PREFIX)
+app.include_router(matching.router, prefix=API_PREFIX)
 
 
 @app.get("/health", tags=["Santé"])

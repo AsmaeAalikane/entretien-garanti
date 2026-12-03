@@ -141,10 +141,10 @@ Le frontend communique directement avec le module d'authentification du backend 
 - **Me Response :**
   ```json
   {
-    "id": 1,
+    "id": "USR-a1b2c3d4",
     "email": "candidat@exemple.com",
     "full_name": "Salma El Mansouri",
-    "created_at": "2026-11-24T20:00:00Z"
+    "created_at": null
   }
   ```
 

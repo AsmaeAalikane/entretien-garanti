@@ -59,5 +59,19 @@ services:
       db:
         condition: service_healthy
 
+  # =========================
+  # FRONTEND REACT
+  # =========================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    ports:
+      - "3000:80"
+
+    depends_on:
+      - backend
+
 volumes:
   postgres_data:

@@ -144,7 +144,7 @@ export const apiService = {
    * Body JSON: { email, password, full_name }
    * 
    * @param {Object} payload { email, password, fullName }
-   * @returns {Promise<{ id: number, email: string, full_name: string|null, created_at: string }>}
+   * @returns {Promise<{ id: string, email: string, full_name: string|null, created_at: string|null }>}
    */
   async register({ email, password, fullName }) {
     const body = {
@@ -268,7 +268,7 @@ export const apiService = {
    * Header: Authorization: Bearer <access_token>
    * 
    * @param {string} token Jeton d'accès JWT
-   * @returns {Promise<{ id: number, email: string, full_name: string|null, created_at: string }>}
+   * @returns {Promise<{ id: string, email: string, full_name: string|null, created_at: string|null }>}
    */
   async getCurrentUser(token) {
     if (!token) {
