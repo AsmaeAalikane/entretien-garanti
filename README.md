@@ -18,7 +18,7 @@ entretien-garanti/
 │   └── README.md              ─── Documentation officielle et guide de prise en main
 │
 ├── 🧠 BACKEND (API & INTELLIGENCE ARTIFICIELLE)
-│   ├── Dockerfile             ─── Image Docker basée sur ghcr.io/aitsmainabderrahim/camoufox-base:latest
+│   ├── Dockerfile             ─── Image Docker autonome (Python 3.11 + Camoufox)
 │   ├── requirements.txt       ─── Dépendances (FastAPI, SQLAlchemy, spaCy, Camoufox, scikit-learn...)
 │   │
 │   ├── 📁 app/                ─── Code source de l'application FastAPI
@@ -63,10 +63,10 @@ entretien-garanti/
 Si le fichier `.env` n'existe pas, créez-le à partir de `.env.example`, puis remplacez `SECRET_KEY` et les identifiants PostgreSQL par des valeurs locales. Ne partagez pas et ne versionnez pas `.env`.
 
 ### Option A — Avec Docker Compose (Recommandé)
-Le `backend/Dockerfile` s'appuie sur l'image de base pré-compilée **`ghcr.io/aitsmainabderrahim/camoufox-base:latest`** (embarquant Python et le navigateur anti-détection Camoufox) avec `shm_size: "1gb"` dans `docker-compose.yml` :
+Le `backend/Dockerfile` est 100 % autonome : au premier build, il installe les dépendances Python et télécharge automatiquement le navigateur anti-détection Camoufox (mis en cache dans une couche Docker dédiée), avec `shm_size: "1gb"` dans `docker-compose.yml` :
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 - Vérification de l'API : [http://localhost:8000/health](http://localhost:8000/health) — réponse attendue : `{"status":"ok"}`
 - Documentation Swagger : [http://localhost:8000/docs](http://localhost:8000/docs)
