@@ -477,8 +477,25 @@ async def _drive_and_wait(page, url: str, cookies: list,
     return res
 
 
+async def _installer_filtre_navigation(page, url_autorisee: Optional[Callable[[str], bool]]) -> None:
+    """Bloque toute navigation ou redirection vers une URL interdite avant son exécution."""
+    if url_autorisee is None:
+        return
+
+    async def _filtrer(route) -> None:
+        req = route.request
+        if req.is_navigation_request() and not url_autorisee(req.url):
+            journal.info("[camoufox] Navigation/redirection bloquée par robots.txt : %s", req.url)
+            await route.abort("blockedbyclient")
+            return
+        await route.continue_()
+
+    await page.route("**/*", _filtrer)
+
+
 async def _with_page(work: Callable, headless: Any, proxy: Optional[str],
-                     profile: Optional[str]):
+                     profile: Optional[str],
+                     url_autorisee: Optional[Callable[[str], bool]] = None):
     """Lance Camoufox (essais successifs : mode × profil persistant × disable_coop) puis work(page)."""
     from camoufox.async_api import AsyncCamoufox
 
@@ -516,6 +533,7 @@ async def _with_page(work: Callable, headless: Any, proxy: Optional[str],
 
                 try:
                     page = await browser.new_page()
+                    await _installer_filtre_navigation(page, url_autorisee)
                     return await work(page)
                 finally:
                     with suppress(Exception):
@@ -532,7 +550,8 @@ def fetch_html(url: str, cookies=None,
                challenge_timeout: int = 90,
                timeout: int = 60,
                proxy: Optional[str] = None,
-               profile: Optional[str] = "auto") -> str:
+               profile: Optional[str] = "auto",
+               url_autorisee: Optional[Callable[[str], bool]] = None) -> str:
     """Récupère le HTML d'une URL avec Camoufox (Firefox anti-détection).
 
     headless : None = selon CAMOUFOX_HEADLESS (défaut True) ; False = fenêtre visible
@@ -544,7 +563,7 @@ def fetch_html(url: str, cookies=None,
     async def work(page):
         return await _drive_and_wait(page, url, norm, challenge_timeout, timeout)
 
-    result: Result = _run(_with_page(work, headless, proxy, prof))
+    result: Result = _run(_with_page(work, headless, proxy, prof, url_autorisee=url_autorisee))
     if not result.ok:
         journal.warning("[camoufox] Page bloquée — vendor=%s titre='%s' url=%s",
                         result.block_reason, result.title[:60], url)
@@ -565,7 +584,8 @@ def fetch_linkedin_session(search_url: str, li_at: str = "",
                            proxy: Optional[str] = None,
                            max_details: int = 0,
                            extract_urls: Optional[Callable[[str], list[str]]] = None,
-                           scroll: int = 6) -> dict:
+                           scroll: int = 6,
+                           url_autorisee: Optional[Callable[[str], bool]] = None) -> dict:
     """Ouvre LinkedIn avec le cookie li_at, charge la recherche (avec défilement) puis,
     si max_details > 0, visite les pages de détail des premières offres.
 
@@ -636,17 +656,18 @@ def fetch_linkedin_session(search_url: str, li_at: str = "",
                     journal.debug("[camoufox] Détail LinkedIn échoué %s : %s", u, e)
         return out
 
-    return _run(_with_page(work, headless, proxy, _profile_dir("linkedin")))
+    return _run(_with_page(work, headless, proxy, _profile_dir("linkedin"), url_autorisee=url_autorisee))
 
 
 def fetch_linkedin(url: str, li_at: str = "",
                    jsessionid: str = "",
                    headless: Any = None,
                    timeout: int = 45,
-                   proxy: Optional[str] = None) -> str:
+                   proxy: Optional[str] = None,
+                   url_autorisee: Optional[Callable[[str], bool]] = None) -> str:
     """HTML d'une page LinkedIn avec cookie li_at. Retourne "" si authwall (cookie expiré)."""
     res = fetch_linkedin_session(url, li_at, jsessionid, headless, timeout, proxy,
-                                 max_details=0, scroll=4)
+                                 max_details=0, scroll=4, url_autorisee=url_autorisee)
     if res["walled"]:
         journal.warning("[camoufox] LinkedIn authwall — le cookie li_at est expiré ou invalide. "
                         "Reconnectez-vous à LinkedIn et mettez à jour LINKEDIN_LI_AT.")
@@ -662,7 +683,8 @@ def fetch_recherche(url: str, mot: str, cookies=None,
                     challenge_timeout: int = 90,
                     timeout: int = 60,
                     proxy: Optional[str] = None,
-                    profile: Optional[str] = "auto") -> tuple[str, str, Optional[str]]:
+                    profile: Optional[str] = "auto",
+                    url_autorisee: Optional[Callable[[str], bool]] = None) -> tuple[str, str, Optional[str]]:
     """Ouvre `url`, tape `mot` dans le champ de recherche du site, valide (Entrée).
 
     Retourne (html, url_finale, blocage). Utile quand les paramètres d'URL de recherche du site
@@ -707,7 +729,7 @@ def fetch_recherche(url: str, mot: str, cookies=None,
         html = await _content(page)
         return html, page.url, detect_block(None, html)
 
-    return _run(_with_page(work, headless, proxy, prof))
+    return _run(_with_page(work, headless, proxy, prof, url_autorisee=url_autorisee))
 
 
 def fetch_pages(urls: list[str],
@@ -717,7 +739,8 @@ def fetch_pages(urls: list[str],
                 timeout: int = 45,
                 profil: Optional[str] = None,
                 anti_bot: bool = False,
-                pause_429: tuple[float, float] = (45.0, 60.0)) -> dict[str, dict]:
+                pause_429: tuple[float, float] = (45.0, 60.0),
+                url_autorisee: Optional[Callable[[str], bool]] = None) -> dict[str, dict]:
     """Charge plusieurs URLs, UNE PAR UNE, dans une même session Camoufox.
 
     profil    : nom d'un profil persistant ("emploi" garde le cookie Cloudflare) ; None = aucun
@@ -761,7 +784,7 @@ def fetch_pages(urls: list[str],
                 break
         return sortie
 
-    return _run(_with_page(work, headless, proxy, _profile_dir(profil) if profil else None))
+    return _run(_with_page(work, headless, proxy, _profile_dir(profil) if profil else None, url_autorisee=url_autorisee))
 
 
 def linkedin_profile_ready() -> bool:
