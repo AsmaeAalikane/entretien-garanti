@@ -53,11 +53,14 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import quote_plus, urlencode
+from urllib.parse import quote_plus, urlencode, urljoin
 
 import requests
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
+
+from app.utils.api_cache import ApiCache, construire_cle_cache
+from app.utils.robots_checker import RobotsChecker
 
 # Répertoire racine du projet (entretien-garanti/)
 _RACINE_PROJET = Path(__file__).resolve().parent.parent.parent.parent
@@ -734,6 +737,57 @@ class AgentCollecte:
         self.session = requests.Session()
         self.session.headers.update(EN_TETES_NAVIGATEUR)
         self.bilan_sources: dict[str, int] = {}
+        self.robots_checker = RobotsChecker()
+        self.api_cache = ApiCache()
+
+    def _url_autorisee(self, url: str) -> bool:
+        """Vérifie que l'URL respecte robots.txt avant toute requête ou navigation."""
+        return self.robots_checker.is_allowed(url)
+
+    def _filtrer_urls_autorisees(self, urls: list[str]) -> list[str]:
+        """Retourne uniquement les URLs autorisées par robots.txt."""
+        return [u for u in urls if self._url_autorisee(u)]
+
+    def _fetch_pages_avec_cache(
+        self,
+        fetch_pages_fn: Callable[..., dict[str, dict]],
+        urls: list[str],
+        session_id: Optional[str] = None,
+        **kwargs: Any,
+    ) -> dict[str, dict]:
+        """Vérifie robots.txt puis réutilise le cache API avant d'appeler ``fetch_pages``."""
+        autorisees = self._filtrer_urls_autorisees(urls)
+        if not autorisees:
+            return {}
+
+        resultats: dict[str, dict] = {}
+        a_charger: list[str] = []
+        for u in autorisees:
+            cle = construire_cle_cache(u, session_id=session_id)
+            en_cache = self.api_cache.get(cle)
+            if en_cache is not None:
+                resultats[u] = en_cache
+            else:
+                a_charger.append(u)
+
+        if a_charger:
+            recus = fetch_pages_fn(a_charger, url_autorisee=self._url_autorisee, **kwargs)
+            for u, info in (recus or {}).items():
+                resultats[u] = info
+                html_recu = info.get("html", "") if isinstance(info, dict) else ""
+                if detect_block and isinstance(info, dict) and detect_block(info.get("status"), html_recu):
+                    continue
+                cle = construire_cle_cache(u, session_id=session_id)
+                self.api_cache.set(cle, info)
+
+        return resultats
+
+    @staticmethod
+    def _url_avec_params(url: str, params: Optional[dict] = None) -> str:
+        if not params:
+            return url
+        req = requests.Request("GET", url, params=params).prepare()
+        return req.url or url
 
     # ----------------------------------------------------------------
     # Client HTTP résilient : Rate-Limiting & Exponential Backoff
@@ -747,22 +801,70 @@ class AgentCollecte:
     ) -> Optional[requests.Response]:
         """Exécute une requête HTTP GET sécurisée et respectueuse des serveurs cibles.
 
+        - Vérifie robots.txt sur l'URL complète (avec paramètres) AVANT de consulter le cache.
+        - Vérifie robots.txt avant chaque redirection.
+        - Réutilise le cache API pour les requêtes identiques déjà réussies (hors pages bloquées).
         - Applique un délai aléatoire préalable (2.0 à 4.5s) pour simuler un comportement humain.
-        - Gère les erreurs temporaires par backoff exponentiel.
-        - Interrompt immédiatement et proprement l'appel en cas de 403 Forbidden ou 429 Too Many Requests.
+        - Suspend temporairement le domaine en cas de HTTP 429.
         """
+        url_complete = self._url_avec_params(url, params)
+        if not self._url_autorisee(url_complete):
+            return None
+
+        cle_cache = construire_cle_cache(url, params)
+        en_cache = self.api_cache.get(cle_cache)
+        if en_cache is not None:
+            return en_cache
+
         pause = random.uniform(2.0, 4.5)
         journal.debug("Temporisation de courtoisie de %.2fs avant requête sur %s", pause, url)
         time.sleep(pause)
 
         for tentative in range(1, max_tentatives + 1):
             try:
-                resp = self.session.get(url, params=params, timeout=TIMEOUT_HTTP_S)
+                url_courante = url
+                params_courants = params
+                resp: Optional[requests.Response] = None
+                for _ in range(5):
+                    resp = self.session.get(
+                        url_courante,
+                        params=params_courants,
+                        timeout=TIMEOUT_HTTP_S,
+                        allow_redirects=False,
+                    )
+                    if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
+                        url_suivante = urljoin(url_courante, resp.headers["location"])
+                        if not self._url_autorisee(url_suivante):
+                            journal.info(
+                                "Redirection bloquée par robots.txt : %s -> %s",
+                                url_courante,
+                                url_suivante,
+                            )
+                            return None
+                        url_courante = url_suivante
+                        params_courants = None
+                        continue
+                    break
+
+                if resp is None:
+                    return None
 
                 if resp.status_code == 200:
+                    texte = getattr(resp, "text", "") or ""
+                    bloque = bool(detect_block and detect_block(resp.status_code, texte))
+                    if texte.strip() and not bloque:
+                        self.api_cache.set(cle_cache, resp)
                     return resp
 
-                if resp.status_code in (403, 429):
+                if resp.status_code == 429:
+                    self.robots_checker.suspendre_temporairement(url_courante, raison="http_429")
+                    journal.warning(
+                        "Accès restreint HTTP 429 pour '%s' (suspension temporaire appliquée).",
+                        url,
+                    )
+                    return None
+
+                if resp.status_code == 403:
                     journal.warning(
                         "Accès restreint HTTP %d pour '%s' (politique anti-bot/rate-limit respectée, abandon).",
                         resp.status_code, url
@@ -961,14 +1063,23 @@ class AgentCollecte:
             return resp.text
 
         if CAMOUFOX_DISPONIBLE:
+            url_complete = f"{url}?{urlencode(params)}"
+            if not self._url_autorisee(url_complete):
+                return ""
+            cle_cache = construire_cle_cache(url_complete)
+            html_cache = self.api_cache.get(cle_cache)
+            if isinstance(html_cache, str):
+                return html_cache
             journal.info("Rekrute.com — requests refusé ou en timeout, repli sur Camoufox.")
             try:
                 html = fetch_html(
-                    f"{url}?{urlencode(params)}",
+                    url_complete,
                     proxy=os.environ.get("SCRAPER_PROXY", "").strip() or None,
                     profile=None,
+                    url_autorisee=self._url_autorisee,
                 )
                 if html and not detect_block(None, html):
+                    self.api_cache.set(cle_cache, html)
                     return html
                 journal.info("Rekrute.com — bloqué même via Camoufox.")
             except Exception as exc:
@@ -1334,7 +1445,8 @@ class AgentCollecte:
         urls = [o["url"] for o in cibles]
         journal.info("Emploi.ma — ouverture de %d offre(s) une par une...", len(urls))
         try:
-            pages = fetch_pages(
+            pages = self._fetch_pages_avec_cache(
+                fetch_pages,
                 urls,
                 proxy=os.environ.get("SCRAPER_PROXY", "").strip() or None,
                 delai=(2.5, 5.0),
@@ -1371,18 +1483,31 @@ class AgentCollecte:
         Évite de connaître les paramètres d'URL du site : l'URL obtenue est journalisée
         (à reprendre dans EMPLOI_MA_URL avec {mot_cle}).
         """
+        url_recherche = "https://www.emploi.ma/recherche-jobs-maroc"
+        if not self._url_autorisee(url_recherche):
+            return ""
+        session_id = str(cookies) if cookies else None
+        cle_cache = construire_cle_cache(url_recherche, {"q": mot_cle}, session_id=session_id)
+        html_cache = self.api_cache.get(cle_cache)
+        if isinstance(html_cache, str):
+            return html_cache
         try:
             from app.services.camoufox_client import fetch_recherche
         except ImportError:
             return ""
         try:
             html, url_finale, blocage = fetch_recherche(
-                "https://www.emploi.ma/recherche-jobs-maroc", mot_cle, cookies=cookies, proxy=proxy)
+                url_recherche, mot_cle, cookies=cookies, proxy=proxy,
+                url_autorisee=self._url_autorisee)
         except Exception as exc:
             journal.warning("Emploi.ma — recherche par le champ du site impossible : %s", exc)
             return ""
+        if url_finale and not self._url_autorisee(url_finale):
+            journal.info("Emploi.ma — navigation interne bloquée par robots.txt : %s", url_finale)
+            return ""
         if blocage or not html or len(html) < 500:
             return ""
+        self.api_cache.set(cle_cache, html)
         journal.info("Emploi.ma — recherche « %s » via le champ du site : %s", mot_cle, url_finale)
         journal.info("Astuce : EMPLOI_MA_URL=<cette URL, avec {mot_cle} à la place du mot> évite cette étape.")
         return html
@@ -1420,8 +1545,18 @@ class AgentCollecte:
         cookies = os.environ.get("EMPLOI_MA_COOKIES", "").strip() or None
 
         def charger(url: str) -> str:
+            if not self._url_autorisee(url):
+                return ""
+            session_id = str(cookies) if cookies else None
+            cle_cache = construire_cle_cache(url, session_id=session_id)
+            html_cache = self.api_cache.get(cle_cache)
+            if isinstance(html_cache, str):
+                return html_cache
             try:
-                html = fetch_html(url, cookies=cookies, challenge_timeout=90, timeout=60, proxy=proxy)
+                html = fetch_html(
+                    url, cookies=cookies, challenge_timeout=90, timeout=60, proxy=proxy,
+                    url_autorisee=self._url_autorisee,
+                )
             except Exception as exc:
                 journal.warning("Emploi.ma — erreur Camoufox : %s", exc)
                 return ""
@@ -1436,6 +1571,7 @@ class AgentCollecte:
                     vendeur,
                 )
                 return ""
+            self.api_cache.set(cle_cache, html)
             return html
 
         # Recherche faite par le site lui-même (URL personnalisée ou champ de recherche) :
@@ -1567,9 +1703,11 @@ class AgentCollecte:
 
         journal.info("Connexion à LinkedIn (API publique jobs-guest, %d page(s))...", nb_pages)
         try:
-            pages = fetch_pages(urls, proxy=proxy, delai=(6.0, 12.0))
+            pages = self._fetch_pages_avec_cache(fetch_pages, urls, proxy=proxy, delai=(6.0, 12.0))
         except Exception as exc:
             journal.warning("LinkedIn — erreur Camoufox : %s", exc)
+            return []
+        if not pages:
             return []
 
         horodatage = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1637,7 +1775,7 @@ class AgentCollecte:
                         for _, jid in a_detailler]
             journal.info("LinkedIn — récupération de %d description(s)...", len(urls_det))
             try:
-                details = fetch_pages(urls_det, proxy=proxy, delai=(6.0, 12.0))
+                details = self._fetch_pages_avec_cache(fetch_pages, urls_det, proxy=proxy, delai=(6.0, 12.0))
             except Exception as exc:
                 journal.warning("LinkedIn — descriptions non récupérées : %s", exc)
                 details = {}
@@ -1720,20 +1858,32 @@ class AgentCollecte:
         vus: set[str] = set()
         horodatage = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+        session_id = f"{li_at}:{jsessionid}" if (li_at or jsessionid) else "linkedin_profile"
         for url_recherche in self._urls_linkedin(mot_cle, ville):
-            try:
-                res = fetch_linkedin_session(
-                    url_recherche,
-                    li_at=li_at,
-                    jsessionid=jsessionid,
-                    timeout=45,
-                    proxy=proxy,
-                    max_details=max_details,
-                    extract_urls=self._extraire_urls_linkedin,
-                )
-            except Exception as exc:
-                journal.warning("LinkedIn — erreur Camoufox : %s", exc)
+            if not self._url_autorisee("https://www.linkedin.com/feed/") or not self._url_autorisee(url_recherche):
                 continue
+            cle_cache = construire_cle_cache(url_recherche, session_id=session_id)
+            res = self.api_cache.get(cle_cache)
+            if not isinstance(res, dict):
+                try:
+                    res = fetch_linkedin_session(
+                        url_recherche,
+                        li_at=li_at,
+                        jsessionid=jsessionid,
+                        timeout=45,
+                        proxy=proxy,
+                        max_details=max_details,
+                        extract_urls=lambda h: self._filtrer_urls_autorisees(self._extraire_urls_linkedin(h)),
+                        url_autorisee=self._url_autorisee,
+                    )
+                except Exception as exc:
+                    journal.warning("LinkedIn — erreur Camoufox : %s", exc)
+                    continue
+                if res.get("final_url") and not self._url_autorisee(res["final_url"]):
+                    journal.info("LinkedIn — redirection bloquée par robots.txt : %s", res["final_url"])
+                    continue
+                if res.get("html") and not res.get("walled") and len(res["html"]) >= 1000:
+                    self.api_cache.set(cle_cache, res)
 
             html = res.get("html", "")
             if journal.isEnabledFor(logging.DEBUG):
