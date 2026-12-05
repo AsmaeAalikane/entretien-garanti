@@ -10,9 +10,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     # Score minimal requis pour afficher une recommandation.
     SEUIL_MATCHING: int = 50
-    # Vérification robots.txt & Cache API du collecteur d'offres.
-    ROBOTS_CHECK_ENABLED: bool = True
-    ROBOTS_CACHE_TTL_S: float = 86400.0
+    # Cache API du collecteur d'offres.
     API_CACHE_ENABLED: bool = True
     API_CACHE_TTL_S: float = 3600.0
     API_CACHE_MAX_SIZE: int = 1000
