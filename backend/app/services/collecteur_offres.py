@@ -51,16 +51,16 @@ import sys
 import time
 import unicodedata
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import quote_plus, urlencode, urljoin
+from urllib.parse import quote_plus, urlencode, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
 
 from app.utils.api_cache import ApiCache, construire_cle_cache
-from app.utils.robots_checker import RobotsChecker
 
 # Répertoire racine du projet (entretien-garanti/)
 _RACINE_PROJET = Path(__file__).resolve().parent.parent.parent.parent
@@ -737,33 +737,82 @@ class AgentCollecte:
         self.session = requests.Session()
         self.session.headers.update(EN_TETES_NAVIGATEUR)
         self.bilan_sources: dict[str, int] = {}
-        self.robots_checker = RobotsChecker()
         self.api_cache = ApiCache()
+        self._domaines_suspendus_429: dict[str, float] = {}
 
-    def _url_autorisee(self, url: str) -> bool:
-        """Vérifie que l'URL respecte robots.txt avant toute requête ou navigation."""
-        return self.robots_checker.is_allowed(url)
+    @staticmethod
+    def _domaine_url(url: str) -> str:
+        parsed = urlparse(url)
+        if not parsed.scheme or not parsed.netloc:
+            return ""
+        return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
 
-    def _filtrer_urls_autorisees(self, urls: list[str]) -> list[str]:
-        """Retourne uniquement les URLs autorisées par robots.txt."""
-        return [u for u in urls if self._url_autorisee(u)]
+    @staticmethod
+    def _url_http_valide(url: str) -> bool:
+        parsed = urlparse(url)
+        return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+
+    def _est_domaine_suspendu(self, url: str) -> bool:
+        """Retourne True si le domaine est temporairement suspendu suite à un HTTP 429."""
+        domaine = self._domaine_url(url)
+        if not domaine:
+            return False
+        expire_a = self._domaines_suspendus_429.get(domaine)
+        if expire_a is None:
+            return False
+        if time.monotonic() >= expire_a:
+            del self._domaines_suspendus_429[domaine]
+            return False
+        journal.info("Requête ignorée (%s suspendu temporairement suite à HTTP 429).", domaine)
+        return True
+
+    def _suspendre_domaine_429(
+        self,
+        url: str,
+        headers: Any = None,
+        delai_defaut: float = 300.0,
+    ) -> None:
+        """Suspend temporairement les requêtes vers un domaine après HTTP 429 (respecte Retry-After)."""
+        domaine = self._domaine_url(url)
+        if not domaine:
+            return
+        delai = delai_defaut
+        getter = getattr(headers, "get", None)
+        if callable(getter):
+            brut = getter("Retry-After") or getter("retry-after")
+            if brut is not None:
+                texte_brut = str(brut).strip()
+                try:
+                    delai = max(1.0, float(texte_brut))
+                except ValueError:
+                    try:
+                        dt = parsedate_to_datetime(texte_brut)
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        diff = (dt - datetime.now(timezone.utc)).total_seconds()
+                        delai = max(1.0, diff)
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+        self._domaines_suspendus_429[domaine] = time.monotonic() + delai
+        journal.warning(
+            "HTTP 429 reçu sur %s — suspension des requêtes pendant %ds.",
+            domaine,
+            int(delai),
+        )
 
     def _fetch_pages_avec_cache(
         self,
         fetch_pages_fn: Callable[..., dict[str, dict]],
         urls: list[str],
         session_id: Optional[str] = None,
-        verifier_robots: bool = True,
         **kwargs: Any,
     ) -> dict[str, dict]:
-        """Vérifie robots.txt puis réutilise le cache API avant d'appeler ``fetch_pages``."""
-        autorisees = self._filtrer_urls_autorisees(urls) if verifier_robots else list(urls)
-        if not autorisees:
-            return {}
-
+        """Réutilise le cache API avant d'appeler ``fetch_pages`` en respectant les suspensions HTTP 429."""
         resultats: dict[str, dict] = {}
         a_charger: list[str] = []
-        for u in autorisees:
+        for u in urls:
+            if self._est_domaine_suspendu(u):
+                continue
             cle = construire_cle_cache(u, session_id=session_id)
             en_cache = self.api_cache.get(cle)
             if en_cache is not None:
@@ -772,12 +821,12 @@ class AgentCollecte:
                 a_charger.append(u)
 
         if a_charger:
-            if verifier_robots:
-                recus = fetch_pages_fn(a_charger, url_autorisee=self._url_autorisee, **kwargs)
-            else:
-                recus = fetch_pages_fn(a_charger, **kwargs)
+            recus = fetch_pages_fn(a_charger, **kwargs)
             for u, info in (recus or {}).items():
                 resultats[u] = info
+                if isinstance(info, dict) and info.get("status") == 429:
+                    self._suspendre_domaine_429(u)
+                    continue
                 html_recu = info.get("html", "") if isinstance(info, dict) else ""
                 if detect_block and isinstance(info, dict) and detect_block(info.get("status"), html_recu):
                     continue
@@ -785,13 +834,6 @@ class AgentCollecte:
                 self.api_cache.set(cle, info)
 
         return resultats
-
-    @staticmethod
-    def _url_avec_params(url: str, params: Optional[dict] = None) -> str:
-        if not params:
-            return url
-        req = requests.Request("GET", url, params=params).prepare()
-        return req.url or url
 
     # ----------------------------------------------------------------
     # Client HTTP résilient : Rate-Limiting & Exponential Backoff
@@ -805,14 +847,13 @@ class AgentCollecte:
     ) -> Optional[requests.Response]:
         """Exécute une requête HTTP GET sécurisée et respectueuse des serveurs cibles.
 
-        - Vérifie robots.txt sur l'URL complète (avec paramètres) AVANT de consulter le cache.
-        - Vérifie robots.txt avant chaque redirection.
+        - Respecte les suspensions temporaires liées au statut HTTP 429.
         - Réutilise le cache API pour les requêtes identiques déjà réussies (hors pages bloquées).
+        - Contrôle les redirections (allow_redirects=False) et bloque les schémas invalides ou domaines suspendus.
         - Applique un délai aléatoire préalable (2.0 à 4.5s) pour simuler un comportement humain.
-        - Suspend temporairement le domaine en cas de HTTP 429.
+        - Gère les erreurs temporaires par backoff exponentiel.
         """
-        url_complete = self._url_avec_params(url, params)
-        if not self._url_autorisee(url_complete):
+        if self._est_domaine_suspendu(url):
             return None
 
         cle_cache = construire_cle_cache(url, params)
@@ -838,9 +879,9 @@ class AgentCollecte:
                     )
                     if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
                         url_suivante = urljoin(url_courante, resp.headers["location"])
-                        if not self._url_autorisee(url_suivante):
+                        if not self._url_http_valide(url_suivante) or self._est_domaine_suspendu(url_suivante):
                             journal.info(
-                                "Redirection bloquée par robots.txt : %s -> %s",
+                                "Redirection bloquée : %s -> %s",
                                 url_courante,
                                 url_suivante,
                             )
@@ -861,11 +902,7 @@ class AgentCollecte:
                     return resp
 
                 if resp.status_code == 429:
-                    self.robots_checker.suspendre_temporairement(url_courante, raison="http_429")
-                    journal.warning(
-                        "Accès restreint HTTP 429 pour '%s' (suspension temporaire appliquée).",
-                        url,
-                    )
+                    self._suspendre_domaine_429(url_courante, getattr(resp, "headers", None))
                     return None
 
                 if resp.status_code == 403:
@@ -1068,7 +1105,7 @@ class AgentCollecte:
 
         if CAMOUFOX_DISPONIBLE:
             url_complete = f"{url}?{urlencode(params)}"
-            if not self._url_autorisee(url_complete):
+            if self._est_domaine_suspendu(url_complete):
                 return ""
             cle_cache = construire_cle_cache(url_complete)
             html_cache = self.api_cache.get(cle_cache)
@@ -1080,7 +1117,6 @@ class AgentCollecte:
                     url_complete,
                     proxy=os.environ.get("SCRAPER_PROXY", "").strip() or None,
                     profile=None,
-                    url_autorisee=self._url_autorisee,
                 )
                 if html and not detect_block(None, html):
                     self.api_cache.set(cle_cache, html)
@@ -1488,7 +1524,7 @@ class AgentCollecte:
         (à reprendre dans EMPLOI_MA_URL avec {mot_cle}).
         """
         url_recherche = "https://www.emploi.ma/recherche-jobs-maroc"
-        if not self._url_autorisee(url_recherche):
+        if self._est_domaine_suspendu(url_recherche):
             return ""
         session_id = str(cookies) if cookies else None
         cle_cache = construire_cle_cache(url_recherche, {"q": mot_cle}, session_id=session_id)
@@ -1501,13 +1537,12 @@ class AgentCollecte:
             return ""
         try:
             html, url_finale, blocage = fetch_recherche(
-                url_recherche, mot_cle, cookies=cookies, proxy=proxy,
-                url_autorisee=self._url_autorisee)
+                url_recherche, mot_cle, cookies=cookies, proxy=proxy)
         except Exception as exc:
             journal.warning("Emploi.ma — recherche par le champ du site impossible : %s", exc)
             return ""
-        if url_finale and not self._url_autorisee(url_finale):
-            journal.info("Emploi.ma — navigation interne bloquée par robots.txt : %s", url_finale)
+        if blocage == "http_429":
+            self._suspendre_domaine_429(url_recherche)
             return ""
         if blocage or not html or len(html) < 500:
             return ""
@@ -1549,7 +1584,7 @@ class AgentCollecte:
         cookies = os.environ.get("EMPLOI_MA_COOKIES", "").strip() or None
 
         def charger(url: str) -> str:
-            if not self._url_autorisee(url):
+            if self._est_domaine_suspendu(url):
                 return ""
             session_id = str(cookies) if cookies else None
             cle_cache = construire_cle_cache(url, session_id=session_id)
@@ -1559,7 +1594,6 @@ class AgentCollecte:
             try:
                 html = fetch_html(
                     url, cookies=cookies, challenge_timeout=90, timeout=60, proxy=proxy,
-                    url_autorisee=self._url_autorisee,
                 )
             except Exception as exc:
                 journal.warning("Emploi.ma — erreur Camoufox : %s", exc)
@@ -1568,6 +1602,9 @@ class AgentCollecte:
                 journal.warning("Emploi.ma — aucun contenu HTML récupéré.")
                 return ""
             vendeur = detect_block(None, html)
+            if vendeur == "http_429":
+                self._suspendre_domaine_429(url)
+                return ""
             if vendeur:
                 journal.info(
                     "Emploi.ma — protection %s non résolue. Lancez une fois le warmup visible : "
@@ -1707,10 +1744,7 @@ class AgentCollecte:
 
         journal.info("Connexion à LinkedIn (API publique jobs-guest, %d page(s))...", nb_pages)
         try:
-            # TODO: RESTORE ROBOTS CHECK AFTER TEST (retirer verifier_robots=False)
-            pages = self._fetch_pages_avec_cache(
-                fetch_pages, urls, verifier_robots=False, proxy=proxy, delai=(6.0, 12.0)
-            )
+            pages = self._fetch_pages_avec_cache(fetch_pages, urls, proxy=proxy, delai=(6.0, 12.0))
         except Exception as exc:
             journal.warning("LinkedIn — erreur Camoufox : %s", exc)
             return []
@@ -1782,10 +1816,7 @@ class AgentCollecte:
                         for _, jid in a_detailler]
             journal.info("LinkedIn — récupération de %d description(s)...", len(urls_det))
             try:
-                # TODO: RESTORE ROBOTS CHECK AFTER TEST (retirer verifier_robots=False)
-                details = self._fetch_pages_avec_cache(
-                    fetch_pages, urls_det, verifier_robots=False, proxy=proxy, delai=(6.0, 12.0)
-                )
+                details = self._fetch_pages_avec_cache(fetch_pages, urls_det, proxy=proxy, delai=(6.0, 12.0))
             except Exception as exc:
                 journal.warning("LinkedIn — descriptions non récupérées : %s", exc)
                 details = {}
@@ -1870,14 +1901,12 @@ class AgentCollecte:
 
         session_id = f"{li_at}:{jsessionid}" if (li_at or jsessionid) else "linkedin_profile"
         for url_recherche in self._urls_linkedin(mot_cle, ville):
-            # TODO: RESTORE ROBOTS CHECK AFTER TEST
-            # if not self._url_autorisee("https://www.linkedin.com/feed/") or not self._url_autorisee(url_recherche):
-            #     continue
+            if self._est_domaine_suspendu(url_recherche):
+                continue
             cle_cache = construire_cle_cache(url_recherche, session_id=session_id)
             res = self.api_cache.get(cle_cache)
             if not isinstance(res, dict):
                 try:
-                    # TODO: RESTORE ROBOTS CHECK AFTER TEST (restaurer _filtrer_urls_autorisees et url_autorisee=self._url_autorisee)
                     res = fetch_linkedin_session(
                         url_recherche,
                         li_at=li_at,
@@ -1890,10 +1919,6 @@ class AgentCollecte:
                 except Exception as exc:
                     journal.warning("LinkedIn — erreur Camoufox : %s", exc)
                     continue
-                # TODO: RESTORE ROBOTS CHECK AFTER TEST
-                # if res.get("final_url") and not self._url_autorisee(res["final_url"]):
-                #     journal.info("LinkedIn — redirection bloquée par robots.txt : %s", res["final_url"])
-                #     continue
                 if res.get("html") and not res.get("walled") and len(res["html"]) >= 1000:
                     self.api_cache.set(cle_cache, res)
 

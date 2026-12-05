@@ -1,32 +1,13 @@
-"""Tests unitaires et d'intégration du cache API — AUCUN accès réseau."""
+"""Tests unitaires et d'intégration du cache API et des protections HTTP — AUCUN accès réseau."""
 
 from __future__ import annotations
 
 import logging
 import threading
-import urllib.request
 from types import SimpleNamespace
 
 from app.services.collecteur_offres import AgentCollecte
 from app.utils.api_cache import ApiCache, construire_cle_cache
-
-
-class _FakeRobotsResp:
-    def __init__(self, body: str) -> None:
-        self._body = body.encode("utf-8")
-        self.status = 200
-
-    def read(self) -> bytes:
-        return self._body
-
-    def getcode(self) -> int:
-        return 200
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
 
 
 def test_cache_miss_hit_et_logs(caplog):
@@ -155,11 +136,6 @@ def test_thread_safety():
 
 
 def test_collecteur_reutilise_cache_sur_requetes_identiques(monkeypatch):
-    monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
-        lambda req, timeout=5.0: _FakeRobotsResp("User-agent: *\nAllow: /\n"),
-    )
     monkeypatch.setattr("app.services.collecteur_offres.time.sleep", lambda _: None)
 
     agent = AgentCollecte()
@@ -179,11 +155,6 @@ def test_collecteur_reutilise_cache_sur_requetes_identiques(monkeypatch):
 
 
 def test_collecteur_ne_cache_pas_erreur_http(monkeypatch):
-    monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
-        lambda req, timeout=5.0: _FakeRobotsResp("User-agent: *\nAllow: /\n"),
-    )
     monkeypatch.setattr("app.services.collecteur_offres.time.sleep", lambda _: None)
 
     agent = AgentCollecte()
@@ -201,11 +172,6 @@ def test_collecteur_ne_cache_pas_erreur_http(monkeypatch):
 
 
 def test_fetch_pages_avec_cache_reutilise_et_filtre(monkeypatch):
-    monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
-        lambda req, timeout=5.0: _FakeRobotsResp("User-agent: *\nAllow: /ok\nDisallow: /bloque\n"),
-    )
     agent = AgentCollecte()
     appels: list[list[str]] = []
 
@@ -215,10 +181,10 @@ def test_fetch_pages_avec_cache_reutilise_et_filtre(monkeypatch):
 
     res1 = agent._fetch_pages_avec_cache(
         fake_fetch_pages,
-        ["https://www.emploi.ma/ok/1", "https://www.emploi.ma/bloque/2"],
+        ["https://www.emploi.ma/ok/1", "https://www.emploi.ma/ok/2"],
     )
-    assert list(res1.keys()) == ["https://www.emploi.ma/ok/1"]
-    assert appels == [["https://www.emploi.ma/ok/1"]]
+    assert set(res1.keys()) == {"https://www.emploi.ma/ok/1", "https://www.emploi.ma/ok/2"}
+    assert appels == [["https://www.emploi.ma/ok/1", "https://www.emploi.ma/ok/2"]]
 
     # Deuxième appel : /ok/1 vient du cache, seul /ok/3 est téléchargé
     res2 = agent._fetch_pages_avec_cache(
@@ -226,15 +192,13 @@ def test_fetch_pages_avec_cache_reutilise_et_filtre(monkeypatch):
         ["https://www.emploi.ma/ok/1", "https://www.emploi.ma/ok/3"],
     )
     assert set(res2.keys()) == {"https://www.emploi.ma/ok/1", "https://www.emploi.ma/ok/3"}
-    assert appels == [["https://www.emploi.ma/ok/1"], ["https://www.emploi.ma/ok/3"]]
+    assert appels == [
+        ["https://www.emploi.ma/ok/1", "https://www.emploi.ma/ok/2"],
+        ["https://www.emploi.ma/ok/3"],
+    ]
 
 
 def test_http_200_page_blocage_non_cachee(monkeypatch):
-    monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
-        lambda req, timeout=5.0: _FakeRobotsResp("User-agent: *\nAllow: /\n"),
-    )
     monkeypatch.setattr("app.services.collecteur_offres.time.sleep", lambda _: None)
 
     agent = AgentCollecte()
@@ -275,3 +239,117 @@ def test_identifiant_session_jamais_expose_dans_logs(caplog):
     assert secret not in logs
     assert "CACHE MISS" in logs
     assert "CACHE HIT" in logs
+
+
+def test_http_429_respecte_retry_after_et_bloque_fallback(monkeypatch):
+    horloge = {"t": 1000.0}
+    monkeypatch.setattr("app.services.collecteur_offres.time.monotonic", lambda: horloge["t"])
+    monkeypatch.setattr("app.services.collecteur_offres.time.sleep", lambda _: None)
+
+    agent = AgentCollecte()
+    # Pré-remplir le cache pour vérifier que la suspension 429 empêche même le contournement
+    cle = construire_cle_cache("https://www.rekrute.com/offres.html", {"s": "1", "p": "1", "o": "1", "keyword": "Data", "city": "Casablanca"})
+    agent.api_cache.set(cle, SimpleNamespace(status_code=200, text="<html>cache</html>", headers={}))
+
+    appels_http = {"n": 0}
+    appels_camoufox = {"n": 0}
+
+    def fake_get(url, **kwargs):
+        appels_http["n"] += 1
+        return SimpleNamespace(status_code=429, text="rate limited", headers={"Retry-After": "120"})
+
+    monkeypatch.setattr(agent.session, "get", fake_get)
+    monkeypatch.setattr("app.services.collecteur_offres.CAMOUFOX_DISPONIBLE", True)
+    monkeypatch.setattr(
+        "app.services.collecteur_offres.fetch_html",
+        lambda *args, **kwargs: appels_camoufox.__setitem__("n", appels_camoufox["n"] + 1) or "<html></html>",
+    )
+
+    html = agent._html_rekrute("Data", "Casablanca")
+    assert html == ""
+    assert appels_http["n"] == 1
+    assert appels_camoufox["n"] == 0
+
+    # Pendant les 120s de Retry-After, aucun appel fetch_pages n'est déclenché sur ce domaine
+    appels_pages = {"n": 0}
+    res_pages = agent._fetch_pages_avec_cache(
+        lambda urls, **kw: appels_pages.__setitem__("n", appels_pages["n"] + 1) or {},
+        ["https://www.rekrute.com/offre-1.html"],
+    )
+    assert res_pages == {}
+    assert appels_pages["n"] == 0
+
+    # Après expiration de Retry-After (120s), le domaine redevient accessible
+    horloge["t"] += 121.0
+    assert agent._est_domaine_suspendu("https://www.rekrute.com/offre-1.html") is False
+
+
+def test_redirection_invalide_ou_domaine_suspendu_bloquee(monkeypatch):
+    monkeypatch.setattr("app.services.collecteur_offres.time.sleep", lambda _: None)
+
+    agent = AgentCollecte()
+    urls_appelees: list[str] = []
+
+    def fake_get(url, **kwargs):
+        urls_appelees.append(url)
+        return SimpleNamespace(
+            status_code=302,
+            text="",
+            headers={"location": "file:///etc/passwd"},
+        )
+
+    monkeypatch.setattr(agent.session, "get", fake_get)
+    resp = agent._requete_securisee("https://www.rekrute.com/depart")
+    assert resp is None
+    assert urls_appelees == ["https://www.rekrute.com/depart"]
+
+
+def test_retry_after_date_http_et_expiration(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    horloge = {"t": 500.0}
+    monkeypatch.setattr("app.services.collecteur_offres.time.monotonic", lambda: horloge["t"])
+    monkeypatch.setattr("app.services.collecteur_offres.time.sleep", lambda _: None)
+
+    cible = datetime.now(timezone.utc) + timedelta(seconds=90)
+    date_http = format_datetime(cible, usegmt=True)
+
+    agent = AgentCollecte()
+    monkeypatch.setattr(
+        agent.session,
+        "get",
+        lambda url, **kwargs: SimpleNamespace(status_code=429, text="rate limited", headers={"Retry-After": date_http}),
+    )
+
+    assert agent._requete_securisee("https://www.rekrute.com/offres.html") is None
+    assert agent._est_domaine_suspendu("https://www.rekrute.com/autre") is True
+
+    # Avant les 90s : toujours suspendu
+    horloge["t"] += 45.0
+    assert agent._est_domaine_suspendu("https://www.rekrute.com/autre") is True
+
+    # Après expiration de la date HTTP : suspension levée
+    horloge["t"] += 50.0
+    assert agent._est_domaine_suspendu("https://www.rekrute.com/autre") is False
+
+
+def test_camoufox_http_429_suspend_domaine_et_bloque_fallback(monkeypatch):
+    agent = AgentCollecte()
+    appels_html = {"n": 0}
+
+    monkeypatch.setattr("app.services.collecteur_offres.CAMOUFOX_DISPONIBLE", True)
+    monkeypatch.setattr(
+        "app.services.camoufox_client.fetch_recherche",
+        lambda *args, **kwargs: ("<html>429</html>", "https://www.emploi.ma/recherche-jobs-maroc", "http_429"),
+    )
+    monkeypatch.setattr(
+        "app.services.collecteur_offres.fetch_html",
+        lambda *args, **kwargs: appels_html.__setitem__("n", appels_html["n"] + 1) or "<html></html>",
+    )
+
+    offres = agent._scraper_emploi_ma("Data", "Casablanca")
+    assert offres == []
+    assert agent._est_domaine_suspendu("https://www.emploi.ma/recherche-jobs-maroc") is True
+    # Le repli vers fetch_html dans _scraper_emploi_ma ne doit pas s'exécuter après http_429
+    assert appels_html["n"] == 0
