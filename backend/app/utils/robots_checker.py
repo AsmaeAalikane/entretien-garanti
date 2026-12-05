@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
 import urllib.robotparser
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -67,6 +68,105 @@ def _est_hote_local_ou_test(host: str) -> bool:
 
 
 @dataclass
+class _RegleRobots:
+    """Règle Allow/Disallow compilée selon RFC 9309 (jokers * et $)."""
+
+    motif_brut: str
+    autorise: bool
+    regex: re.Pattern[str]
+
+
+def _compiler_motif_robots(motif: str) -> re.Pattern[str]:
+    ancre_fin = motif.endswith("$")
+    corps = motif[:-1] if ancre_fin else motif
+    morceaux = [re.escape(part) for part in corps.split("*")]
+    regex_str = r"\A" + ".*".join(morceaux) + (r"\Z" if ancre_fin else "")
+    return re.compile(regex_str)
+
+
+def _parser_regles_robots(contenu: str) -> dict[str, list[_RegleRobots]]:
+    """Parse les groupes User-agent / Allow / Disallow en conservant jokers et priorités."""
+    groupes: dict[str, list[_RegleRobots]] = {}
+    agents_courants: list[str] = []
+    a_vu_regle = False
+
+    for ligne in contenu.splitlines():
+        ligne = ligne.split("#", 1)[0].strip()
+        if not ligne or ":" not in ligne:
+            continue
+        cle, valeur = ligne.split(":", 1)
+        cle = cle.strip().lower()
+        valeur = valeur.strip()
+
+        if cle == "user-agent":
+            if a_vu_regle:
+                agents_courants = []
+                a_vu_regle = False
+            if valeur:
+                agents_courants.append(valeur.lower())
+        elif cle in ("allow", "disallow"):
+            a_vu_regle = True
+            if not agents_courants:
+                continue
+            if cle == "disallow" and valeur == "":
+                # Disallow vide = aucune restriction (RFC 9309)
+                continue
+            if not valeur:
+                continue
+            regle = _RegleRobots(
+                motif_brut=valeur,
+                autorise=(cle == "allow"),
+                regex=_compiler_motif_robots(valeur),
+            )
+            for ua in agents_courants:
+                groupes.setdefault(ua, []).append(regle)
+
+    return groupes
+
+
+def _evaluer_regles_robots(
+    groupes: dict[str, list[_RegleRobots]],
+    user_agent: str,
+    url: str,
+) -> Optional[bool]:
+    """Évalue la priorité par longueur de correspondance (RFC 9309).
+
+    Retourne ``None`` si aucun groupe ne correspond (repli possible sur RobotFileParser).
+    """
+    ua_low = (user_agent or "*").lower()
+    ua_token = ua_low.split("/", 1)[0].strip()
+
+    meilleur_ua: Optional[str] = None
+    for candidat in groupes:
+        if candidat == "*":
+            continue
+        if candidat in ua_low or (ua_token and candidat in ua_token):
+            if meilleur_ua is None or len(candidat) > len(meilleur_ua):
+                meilleur_ua = candidat
+
+    regles = groupes.get(meilleur_ua) if meilleur_ua is not None else groupes.get("*")
+    if not regles:
+        return None
+
+    parsed = urlparse(url)
+    cible = parsed.path or "/"
+    if parsed.query:
+        cible = f"{cible}?{parsed.query}"
+
+    meilleure_longueur = -1
+    meilleur_resultat = True
+    for regle in regles:
+        if regle.regex.search(cible):
+            longueur = len(regle.motif_brut)
+            if longueur > meilleure_longueur or (
+                longueur == meilleure_longueur and regle.autorise
+            ):
+                meilleure_longueur = longueur
+                meilleur_resultat = regle.autorise
+    return meilleur_resultat
+
+
+@dataclass
 class _EntreeRobots:
     """Entrée en cache pour le robots.txt d'une origine (scheme://netloc)."""
 
@@ -75,6 +175,7 @@ class _EntreeRobots:
     bloque_tout: bool = False
     raison: str = ""
     parser: Optional[urllib.robotparser.RobotFileParser] = None
+    groupes: dict[str, list[_RegleRobots]] = field(default_factory=dict)
 
 
 class RobotsChecker:
@@ -223,10 +324,12 @@ class RobotsChecker:
         parser = urllib.robotparser.RobotFileParser()
         parser.set_url(robots_url)
         parser.parse(contenu.splitlines())
+        groupes = _parser_regles_robots(contenu)
         journal.debug("[robots.txt] Fichier chargé et mis en cache pour %s (statut=%s).", origine, statut)
         return _EntreeRobots(
             expire_a=maintenant + self.cache_ttl_s,
             parser=parser,
+            groupes=groupes,
             raison="ok",
         )
 
@@ -283,7 +386,9 @@ class RobotsChecker:
             return True
 
         ua = user_agent or self.user_agent
-        autorise = entree.parser.can_fetch(ua, url)
+        autorise = _evaluer_regles_robots(entree.groupes, ua, url)
+        if autorise is None:
+            autorise = entree.parser.can_fetch(ua, url)
         if not autorise:
             journal.info(
                 "[robots.txt] Collecte interdite par robots.txt pour %s (ua=%s).",
