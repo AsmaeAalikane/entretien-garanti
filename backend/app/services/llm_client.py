@@ -38,10 +38,12 @@ import copy
 import json
 import logging
 import os
+import re
 import socket
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional, Type, TypeVar
@@ -56,7 +58,11 @@ DOSSIER_PROMPTS = Path(__file__).resolve().parent / "prompts"
 DOSSIER_FIXTURES = Path(__file__).resolve().parent / "llm_fixtures"
 
 # Réponses fixes du mode « test » : nom du modèle Pydantic -> fichier JSON fictif.
-FIXTURES_TEST = {"ProfilCV": "profil_cv_test.json"}
+FIXTURES_TEST = {
+    "ProfilCV": "profil_cv_test.json",
+    "LettreMotivationGeneree": "lettre_test.json",
+    "AdaptationCV": "adaptation_cv_test.json",
+}
 
 FOURNISSEURS = ("ollama", "gemini", "test")
 ENVIRONNEMENTS_GEMINI = ("dev", "demo")
@@ -140,6 +146,7 @@ class ResultatLLM:
     tokens_generes: Optional[int] = None
     # Corrections des contrôles côté code (champ et nature, jamais de valeur du CV).
     corrections: list[dict] = field(default_factory=list)
+    requetes_http: int = 0
 
 
 @dataclass
@@ -149,6 +156,7 @@ class _Reponse:
     texte: str
     tokens_prompt: Optional[int] = None
     tokens_generes: Optional[int] = None
+    requetes_http: int = 1
 
 
 # --------------------------------------------------------------------------
@@ -216,12 +224,31 @@ def charger_prompt(nom: str) -> str:
     return chemin.read_text(encoding="utf-8")
 
 
-def _construire_prompt(instructions: str, texte: str) -> str:
-    """Insère le texte à la place du placeholder, ou à la fin s'il n'y en a pas."""
-    for marque in PLACEHOLDERS:
-        if marque in instructions:
-            return instructions.replace(marque, texte)
-    return f"{instructions}\n\n{texte}"
+def _remplacer_en_une_passe(instructions: str, variables: Mapping[str, str]) -> str:
+    """Remplace les placeholders en une seule passe sans réinterpréter les données injectées."""
+    if not variables:
+        return instructions
+    cles = sorted(variables.keys(), key=len, reverse=True)
+    motif = re.compile("|".join(re.escape(cle) for cle in cles))
+    return motif.sub(lambda m: str(variables[m.group(0)]), instructions)
+
+
+def _construire_prompt(
+    instructions: str,
+    texte: str,
+    variables: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Insère les variables nommées et/ou le texte en une seule passe."""
+    remplacements: dict[str, str] = dict(variables or {})
+    a_placeholder_texte = any(marque in instructions for marque in PLACEHOLDERS)
+    if a_placeholder_texte:
+        for marque in PLACEHOLDERS:
+            if marque in instructions and marque not in remplacements:
+                remplacements[marque] = texte
+    resultat = _remplacer_en_une_passe(instructions, remplacements)
+    if not a_placeholder_texte and texte:
+        return f"{resultat}\n\n{texte}"
+    return resultat
 
 
 # --------------------------------------------------------------------------
@@ -284,7 +311,13 @@ def _ollama_supporte_reflexion(hote: str, modele: str, delai_s: float) -> bool:
     return _capacites_ollama[modele]
 
 
-def _appel_ollama(messages: list[dict], schema: dict, modele: str, delai_s: float) -> _Reponse:
+def _appel_ollama(
+    messages: list[dict],
+    schema: dict,
+    modele: str,
+    delai_s: float,
+    temperature: float,
+) -> _Reponse:
     hote = _env("OLLAMA_HOST_URL").rstrip("/")
     corps = {
         "model": modele,
@@ -292,7 +325,7 @@ def _appel_ollama(messages: list[dict], schema: dict, modele: str, delai_s: floa
         "stream": False,
         "format": schema,
         "options": {
-            "temperature": _env_nombre("LLM_TEMPERATURE", float),
+            "temperature": temperature,
             "num_ctx": _env_nombre("LLM_NUM_CTX", int),
         },
         "keep_alive": "10m",
@@ -363,7 +396,9 @@ def schema_pour_gemini(schema: dict) -> dict:
     return adapter(schema)
 
 
-def _post_gemini_avec_reessais(url: str, corps: dict, cle: str, delai_s: float, modele: str) -> dict:
+def _post_gemini_avec_reessais(
+    url: str, corps: dict, cle: str, delai_s: float, modele: str
+) -> tuple[dict, int]:
     """Appel Gemini, réessayé seulement après une erreur HTTP 503 (service surchargé).
 
     Au plus 2 réessais, après des pauses croissantes (PAUSES_REESSAI_503_S).
@@ -371,7 +406,7 @@ def _post_gemini_avec_reessais(url: str, corps: dict, cle: str, delai_s: float, 
     """
     for numero, pause in enumerate((*PAUSES_REESSAI_503_S, None), start=1):
         try:
-            return _post_json(url, corps, {"x-goog-api-key": cle}, delai_s, "Gemini")
+            return _post_json(url, corps, {"x-goog-api-key": cle}, delai_s, "Gemini"), numero
         except ErreurFournisseur as exc:
             if exc.code_http != 503 or pause is None:
                 raise
@@ -383,7 +418,13 @@ def _post_gemini_avec_reessais(url: str, corps: dict, cle: str, delai_s: float, 
     raise ErreurFournisseur("Gemini : aucun appel effectué.")  # liste de pauses vide
 
 
-def _appel_gemini(messages: list[dict], schema: dict, modele: str, delai_s: float) -> _Reponse:
+def _appel_gemini(
+    messages: list[dict],
+    schema: dict,
+    modele: str,
+    delai_s: float,
+    temperature: float,
+) -> _Reponse:
     cle = os.environ.get("GEMINI_API_KEY", "").strip()
     if not cle:
         raise ErreurConfiguration(
@@ -398,7 +439,7 @@ def _appel_gemini(messages: list[dict], schema: dict, modele: str, delai_s: floa
     corps = {
         "contents": contenus,
         "generationConfig": {
-            "temperature": _env_nombre("LLM_TEMPERATURE", float),
+            "temperature": temperature,
             "responseFormat": {
                 "text": {"mimeType": "APPLICATION_JSON", "schema": schema_pour_gemini(schema)}
             },
@@ -406,7 +447,9 @@ def _appel_gemini(messages: list[dict], schema: dict, modele: str, delai_s: floa
             "thinkingConfig": {"thinkingLevel": "minimal"},
         },
     }
-    rep = _post_gemini_avec_reessais(URL_GEMINI.format(modele=modele), corps, cle, delai_s, modele)
+    rep, requetes_http = _post_gemini_avec_reessais(
+        URL_GEMINI.format(modele=modele), corps, cle, delai_s, modele
+    )
     try:
         parties = rep["candidates"][0]["content"]["parts"]
         texte = "".join(p.get("text", "") for p in parties if not p.get("thought"))
@@ -418,6 +461,7 @@ def _appel_gemini(messages: list[dict], schema: dict, modele: str, delai_s: floa
         texte=texte,
         tokens_prompt=usage.get("promptTokenCount"),
         tokens_generes=usage.get("candidatesTokenCount"),
+        requetes_http=requetes_http,
     )
 
 
@@ -461,7 +505,9 @@ def _annoncer_mode(fournisseur: str) -> None:
 
 def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[T], *,
                  nom_prompt: str = "cv_extraction_v2", controles: bool = True,
-                 pseudonymiser: bool = True, noms_connus: Iterable[str] = ()) -> ResultatLLM:
+                 pseudonymiser: bool = True, noms_connus: Iterable[str] = (),
+                 variables: Optional[Mapping[str, str]] = None,
+                 temperature: Optional[float] = None) -> ResultatLLM:
     """Envoie instructions + texte au fournisseur actif et renvoie un objet validé.
 
     - ``instructions`` : le prompt ; si ``None``, il est lu dans ``prompts/<nom_prompt>.txt`` ;
@@ -487,6 +533,7 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
 
     if fournisseur == "test":
         rep = _reponse_test(modele_pydantic)
+        rep.requetes_http = 0
         objet = modele_pydantic.model_validate_json(rep.texte)
         return _terminer(objet, fournisseur, "fixture", debut, 1, rep)
 
@@ -497,6 +544,7 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
         modele, appel = _env("LLM_MODELE"), _appel_ollama
 
     delai_s = _env_nombre("LLM_TIMEOUT_S", float)
+    temp_effective = float(temperature) if temperature is not None else _env_nombre("LLM_TEMPERATURE", float)
     schema = modele_pydantic.model_json_schema()
     # schema_version est rempli par le code, jamais par le modèle (règle 10).
     schema.get("properties", {}).pop("schema_version", None)
@@ -505,13 +553,14 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
         from app.services.pseudonymisation import masquer
         texte_envoye, table = masquer(texte, noms_connus)
         journal.info("LLM : %d valeur(s) personnelle(s) masquée(s) avant l'envoi", len(table))
-    messages = [{"role": "user", "content": _construire_prompt(instructions, texte_envoye)}]
+    messages = [{"role": "user", "content": _construire_prompt(instructions, texte_envoye, variables)}]
 
-    tokens_prompt, tokens_generes = 0, 0
+    tokens_prompt, tokens_generes, requetes_http_totales = 0, 0, 0
     for tentative in (1, 2):
-        rep = appel(messages, schema, modele, delai_s)
+        rep = appel(messages, schema, modele, delai_s, temp_effective)
         tokens_prompt += rep.tokens_prompt or 0
         tokens_generes += rep.tokens_generes or 0
+        requetes_http_totales += rep.requetes_http
         try:
             objet = modele_pydantic.model_validate_json(rep.texte)
         except ValidationError as exc:
@@ -536,7 +585,12 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
         if table:
             from app.services.pseudonymisation import restaurer
             objet = modele_pydantic.model_validate(restaurer(objet.model_dump(), table))
-        rep_totale = _Reponse("", tokens_prompt or None, tokens_generes or None)
+        rep_totale = _Reponse(
+            "",
+            tokens_prompt or None,
+            tokens_generes or None,
+            requetes_http=requetes_http_totales,
+        )
         corrections: list[dict] = []
         if controles:
             objet, corrections = _appliquer_controles(objet, texte)
@@ -566,5 +620,5 @@ def _terminer(objet: BaseModel, fournisseur: str, modele: str, debut: float,
     return ResultatLLM(
         objet=objet, fournisseur=fournisseur, modele=modele, duree_s=round(duree, 2),
         tentatives=tentatives, tokens_prompt=rep.tokens_prompt, tokens_generes=rep.tokens_generes,
-        corrections=corrections,
+        corrections=corrections, requetes_http=rep.requetes_http,
     )

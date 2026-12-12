@@ -1,0 +1,43 @@
+{
+  "mots_cles_mis_en_avant": [
+    {
+      "mot_cle": "Python",
+      "source": "competences.techniques[0]"
+    },
+    {
+      "mot_cle": "SQL",
+      "source": "competences.techniques[1]"
+    },
+    {
+      "mot_cle": "Power BI",
+      "source": "competences.outils[2]"
+    },
+    {
+      "mot_cle": "Pandas",
+      "source": "competences.outils[0]"
+    },
+    {
+      "mot_cle": "Scikit-learn",
+      "source": "competences.outils[1]"
+    }
+  ],
+  "competences_reordonnees": {
+    "techniques": [
+      "SQL",
+      "Python",
+      "Statistiques",
+      "Machine Learning"
+    ],
+    "outils": [
+      "Power BI",
+      "Pandas",
+      "Scikit-learn",
+      "Git",
+      "Docker"
+    ],
+    "transversales": [
+      "Rigueur",
+      "Travail en équipe"
+    ]
+  }
+}

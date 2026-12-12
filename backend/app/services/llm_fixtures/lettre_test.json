@@ -1,0 +1,62 @@
+{
+  "objet": "Candidature au poste de Data Analyst Junior",
+  "salutation": "Madame, Monsieur,",
+  "corps": [
+    "Actuellement étudiante en Master Data Analytics & Intelligence Artificielle à l'Université Belmonde, je souhaite vous proposer ma candidature pour le poste de Data Analyst Junior au sein de votre entreprise.",
+    "Lors de mon stage de Stagiaire Data Analyst chez Tramelis Logistique à Casablanca, j'ai assuré le nettoyage et la préparation des données de livraison ainsi que la création de tableaux de bord de suivi sous Power BI, ce qui a permis une réduction de 25 % du temps de préparation du reporting hebdomadaire.",
+    "Ma maîtrise de Python, SQL, Pandas et Scikit-learn, complétée par ma certification Fondamentaux SQL, me permettra de contribuer efficacement à vos projets d'analyse de données."
+  ],
+  "formule_politesse": "Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées.",
+  "faits_utilises": [
+    {
+      "fait": "Master Data Analytics & Intelligence Artificielle",
+      "origine": "profil",
+      "source": "formations[0].diplome"
+    },
+    {
+      "fait": "Université Belmonde",
+      "origine": "profil",
+      "source": "formations[0].etablissement"
+    },
+    {
+      "fait": "Stagiaire Data Analyst",
+      "origine": "profil",
+      "source": "experiences[0].poste"
+    },
+    {
+      "fait": "Tramelis Logistique",
+      "origine": "profil",
+      "source": "experiences[0].entreprise"
+    },
+    {
+      "fait": "Création de tableaux de bord de suivi sous Power BI",
+      "origine": "profil",
+      "source": "experiences[0].missions[1]"
+    },
+    {
+      "fait": "Réduction de 25 % du temps de préparation du reporting hebdomadaire",
+      "origine": "profil",
+      "source": "experiences[0].realisations[0]"
+    },
+    {
+      "fait": "Python",
+      "origine": "profil",
+      "source": "competences.techniques[0]"
+    },
+    {
+      "fait": "SQL",
+      "origine": "profil",
+      "source": "competences.techniques[1]"
+    },
+    {
+      "fait": "Fondamentaux SQL",
+      "origine": "profil",
+      "source": "certifications[0].nom"
+    },
+    {
+      "fait": "Data Analyst Junior",
+      "origine": "offre",
+      "source": "titre_poste"
+    }
+  ]
+}
