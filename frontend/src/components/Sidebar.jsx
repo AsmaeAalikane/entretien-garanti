@@ -10,7 +10,8 @@ import {
   LogOut, 
   Sparkles,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ClipboardList
 } from 'lucide-react';
 
 export default function Sidebar() {
@@ -23,6 +24,7 @@ export default function Sidebar() {
     { id: 'upload_cv', label: "Mon CV", icon: FileText },
     { id: 'offers', label: "Offres recommandées", icon: Briefcase },
     { id: 'history', label: "Historique", icon: Clock },
+    { id: 'suivi', label: "Suivi des candidatures", icon: ClipboardList },
     { id: 'documents', label: "Documents générés", icon: FolderCheck },
   ];
 
