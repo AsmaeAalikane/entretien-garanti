@@ -80,6 +80,10 @@ export const AppProvider = ({ children }) => {
 
   // Pile d'historique pour le bouton Précédent (popstate)
   const pageHistoryRef = useRef([]);
+  const unsavedGuardRef = useRef(null);
+  const registerUnsavedGuard = (guard) => {
+    unsavedGuardRef.current = guard;
+  };
 
   // Mode démo pour évaluation académique (données fictives vs réelles)
   const [isDemoMode, setIsDemoMode] = useState(false);
@@ -210,6 +214,10 @@ export const AppProvider = ({ children }) => {
 
   // ── Navigation & Gestion de l'historique ──────────────────────────────────
   const navigateTo = (page) => {
+    if (unsavedGuardRef.current) {
+      const confirmation = unsavedGuardRef.current(page);
+      if (confirmation && !window.confirm(confirmation)) return;
+    }
     const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents'];
     if (authPages.includes(page) && !isAuthenticated) {
       setCurrentPage('login');
@@ -231,6 +239,13 @@ export const AppProvider = ({ children }) => {
   // Écouteur de la flèche arrière du navigateur
   useEffect(() => {
     const handlePopState = () => {
+      if (unsavedGuardRef.current) {
+        const confirmation = unsavedGuardRef.current('autre page');
+        if (confirmation && !window.confirm(confirmation)) {
+          window.history.pushState({ page: currentPage }, '', '');
+          return;
+        }
+      }
       const history = pageHistoryRef.current;
       if (history.length > 0) {
         const prevPage = history[history.length - 1];
@@ -241,7 +256,7 @@ export const AppProvider = ({ children }) => {
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [currentPage]);
 
   // ── AUTHENTIFICATION RÉELLE ────────────────────────────────────────────────
 
@@ -576,6 +591,7 @@ export const AppProvider = ({ children }) => {
         setAuthFeedback,
         clearAuthFeedback,
         navigateTo,
+        registerUnsavedGuard,
         login,
         signup,
         logout,
