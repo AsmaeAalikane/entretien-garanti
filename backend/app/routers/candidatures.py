@@ -1,3 +1,5 @@
+"""Routeur FastAPI pour la création, consultation et mise à jour des candidatures."""
+
 from typing import get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,13 +10,19 @@ from app.core.deps import get_current_user
 from app.database.session import get_db
 from app.models import Candidature, MatchingResultat, Offre, Profil, Utilisateur
 from app.schemas.candidature import (
+    CandidatureCreate,
+    CandidatureResponse,
     CandidatureSuivi,
     ChangementStatut,
     OrdreCandidatures,
     PageCandidatures,
     StatutCandidature,
 )
-from app.services.application_manager import mettre_a_jour_statut
+from app.services.application_manager import (
+    creer_candidature,
+    mettre_a_jour_statut,
+    obtenir_candidature_utilisateur,
+)
 
 router = APIRouter(prefix="/candidatures", tags=["Candidatures"])
 
@@ -62,7 +70,32 @@ def _resume(db: Session, utilisateur: Utilisateur) -> dict[str, int]:
     return comptes
 
 
-@router.get("", response_model=PageCandidatures)
+@router.post(
+    "",
+    response_model=CandidatureResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Postuler à une offre",
+)
+def postuler(
+    payload: CandidatureCreate,
+    db: Session = Depends(get_db),
+    current_user: Utilisateur = Depends(get_current_user),
+) -> CandidatureResponse:
+    """Crée une candidature après vérification de la règle d'arrêt."""
+    candidature = creer_candidature(
+        db,
+        current_user,
+        id_matching=payload.id_matching,
+        id_offre=payload.id_offre,
+        lettre_motivation=payload.lettre_motivation,
+        source_action="api_post_candidatures",
+    )
+    db.commit()
+    db.refresh(candidature)
+    return CandidatureResponse.model_validate(candidature)
+
+
+@router.get("", response_model=PageCandidatures, summary="Lister ses candidatures")
 def lister_candidatures(
     statut: StatutCandidature | None = None,
     recherche: str | None = Query(default=None, max_length=100),
@@ -99,7 +132,28 @@ def lister_candidatures(
     )
 
 
-@router.patch("/{id_candidature}/statut", response_model=CandidatureSuivi)
+@router.get(
+    "/{id_candidature}",
+    response_model=CandidatureResponse,
+    summary="Détail d'une candidature",
+)
+def detail_candidature(
+    id_candidature: int,
+    db: Session = Depends(get_db),
+    current_user: Utilisateur = Depends(get_current_user),
+) -> CandidatureResponse:
+    """Retourne le détail d'une candidature appartenant à l'utilisateur connecté."""
+    candidature = obtenir_candidature_utilisateur(
+        db, current_user.id_utilisateur, id_candidature
+    )
+    return CandidatureResponse.model_validate(candidature)
+
+
+@router.patch(
+    "/{id_candidature}/statut",
+    response_model=CandidatureSuivi,
+    summary="Mettre à jour le statut d'une candidature",
+)
 def changer_statut(
     id_candidature: int,
     demande: ChangementStatut,
@@ -113,7 +167,9 @@ def changer_statut(
         )
     )
     if candidature is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=MESSAGE_INTROUVABLE)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=MESSAGE_INTROUVABLE
+        )
 
     mettre_a_jour_statut(db, candidature, demande.statut)
     db.commit()

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Candidature, MatchingResultat, Offre, Profil
 from app.schemas.matching import ResultatMatching
+from app.services.application_manager import verifier_eligibilite_postulation
 
 
 def _valeur(objet: Any, *noms: str, defaut: Any = None) -> Any:
@@ -218,13 +219,30 @@ def sauvegarder_candidatures(
     db: Session,
     matching_lignes: Iterable[MatchingResultat],
 ) -> list[Candidature]:
-    """Crée une candidature uniquement pour les matchings explicitement sélectionnés."""
+    """Crée une candidature uniquement pour les matchings explicitement sélectionnés.
+
+    Applique la règle d'arrêt des postulations pour chaque utilisateur concerné
+    avant toute création de nouvelle candidature.
+    """
     candidatures: list[Candidature] = []
+    utilisateurs_verifies: set[str] = set()
+
     for matching in matching_lignes:
         candidature = db.scalar(
             select(Candidature).where(Candidature.id_matching == matching.id_matching)
         )
         if candidature is None:
+            profil = db.get(Profil, matching.id_profil)
+            if profil is not None and profil.id_utilisateur not in utilisateurs_verifies:
+                verifier_eligibilite_postulation(
+                    db,
+                    profil.id_utilisateur,
+                    source_action="sauvegarder_candidatures",
+                    id_matching=matching.id_matching,
+                    id_offre=matching.id_offre,
+                )
+                utilisateurs_verifies.add(profil.id_utilisateur)
+
             candidature = Candidature(id_matching=matching.id_matching)
             db.add(candidature)
         candidatures.append(candidature)

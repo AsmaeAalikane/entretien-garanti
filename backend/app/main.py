@@ -22,9 +22,9 @@ app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(offres.router, prefix=API_PREFIX)
 app.include_router(matching.router, prefix=API_PREFIX)
 app.include_router(abonnement.router, prefix=API_PREFIX)
+app.include_router(candidatures.router, prefix=API_PREFIX)
 app.include_router(journal.router)
 app.include_router(journal.router_v1, prefix=API_PREFIX)
-app.include_router(candidatures.router, prefix=API_PREFIX)
 
 
 @app.get("/health", tags=["Santé"])
