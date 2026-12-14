@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import journal
 from app.database.init_db import init_db
-from app.routers import auth, candidatures, matching, offres
+from app.routers import abonnement, auth, candidatures, matching, offres
 
 init_db()
 
@@ -21,6 +21,7 @@ API_PREFIX = "/api/v1"
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(offres.router, prefix=API_PREFIX)
 app.include_router(matching.router, prefix=API_PREFIX)
+app.include_router(abonnement.router, prefix=API_PREFIX)
 app.include_router(candidatures.router, prefix=API_PREFIX)
 app.include_router(journal.router)
 app.include_router(journal.router_v1, prefix=API_PREFIX)

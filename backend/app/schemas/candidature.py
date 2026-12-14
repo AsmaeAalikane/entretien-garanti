@@ -1,8 +1,15 @@
-"""Schémas Pydantic pour les candidatures et leur suivi de statut."""
+"""Schémas Pydantic pour la création et le suivi des candidatures."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+StatutCandidature = Literal["POSTULEE", "ACCEPTE", "ENTRETIEN", "REFUS"]
+StatutCandidatureInput = Literal[
+    "POSTULEE", "ACCEPTE", "ENTRETIEN", "ENTRETIEN_OBTENU", "REFUS"
+]
+OrdreCandidatures = Literal["recent", "ancien"]
 
 
 class CandidatureCreate(BaseModel):
@@ -28,12 +35,7 @@ class CandidatureCreate(BaseModel):
 class CandidatureStatutUpdate(BaseModel):
     """Requête de mise à jour du statut d'une candidature."""
 
-    statut: str = Field(
-        ...,
-        min_length=1,
-        max_length=30,
-        description="Nouveau statut : POSTULEE, ENTRETIEN (ou ENTRETIEN_OBTENU), ACCEPTE, REFUS",
-    )
+    statut: StatutCandidatureInput
 
 
 class CandidatureResponse(BaseModel):
@@ -46,3 +48,32 @@ class CandidatureResponse(BaseModel):
     statut: str
     lettre_motivation: str | None = None
     date_creation: datetime
+
+
+class CandidatureSuivi(BaseModel):
+    """Candidature avec son offre et le score du matching."""
+
+    id_candidature: int
+    statut: StatutCandidature
+    date_envoi: datetime
+    id_offre: int
+    titre: str
+    entreprise: str
+    ville: str | None
+    score_matching: float
+
+
+class PageCandidatures(BaseModel):
+    """Page de candidatures et nombre de candidatures par statut."""
+
+    total: int
+    limit: int
+    offset: int
+    items: list[CandidatureSuivi]
+    resume: dict[StatutCandidature, int]
+
+
+class ChangementStatut(BaseModel):
+    """Nouveau statut demandé."""
+
+    statut: StatutCandidatureInput

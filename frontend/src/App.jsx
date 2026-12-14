@@ -12,6 +12,7 @@ import OffersPage from './pages/OffersPage';
 import HistoryPage from './pages/HistoryPage';
 import DocumentsPage from './pages/DocumentsPage';
 import ProfilePage from './pages/ProfilePage';
+import SuiviCandidaturesPage from './pages/SuiviCandidaturesPage';
 
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 
@@ -47,7 +48,7 @@ export default function App() {
   }
 
   // All authenticated pages show the Sidebar
-  const isSidebarPage = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents'].includes(currentPage);
+  const isSidebarPage = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents', 'suivi'].includes(currentPage);
 
   return (
     <div className="flex min-h-screen bg-[#F6F8FC]">
@@ -63,6 +64,7 @@ export default function App() {
         {currentPage === 'offers' && <OffersPage />}
         {currentPage === 'history' && <HistoryPage />}
         {currentPage === 'documents' && <DocumentsPage />}
+        {currentPage === 'suivi' && <SuiviCandidaturesPage />}
       </main>
 
       {/* Floating Toast Notification */}
