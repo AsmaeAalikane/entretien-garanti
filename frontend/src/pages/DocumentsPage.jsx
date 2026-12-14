@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { apiService } from '../services/apiService';
 import { 
   FileText, 
   Sparkles, 
@@ -20,6 +21,7 @@ export default function DocumentsPage() {
     updateDocumentContent, 
     navigateTo, 
     userData,
+    token,
     isDemoMode,
     toggleDemoMode,
     showNotification 
@@ -27,6 +29,7 @@ export default function DocumentsPage() {
 
   const currentDoc = selectedDocument || (documents.length > 0 ? documents[0] : null);
   const [editText, setEditText] = useState(currentDoc ? currentDoc.content : '');
+  const [exportEnCours, setExportEnCours] = useState(false);
 
   // Keep editText in sync when currentDoc changes
   React.useEffect(() => {
@@ -48,20 +51,35 @@ export default function DocumentsPage() {
     }
   };
 
-  const downloadFile = (format) => {
+  const downloadFile = async (format) => {
     if (!currentDoc) {
       showNotification("Aucun document sélectionné.", "warning");
       return;
     }
-    const filename = `${currentDoc.title.replace(/\s+/g, '_')}_${currentDoc.company || 'Candidature'}.${format === 'pdf' ? 'txt' : 'doc'}`;
-    const element = document.createElement("a");
-    const file = new Blob([editText || currentDoc.content], { type: 'text/plain' });
-    element.href = URL.createObjectURL(file);
-    element.download = filename;
-    document.body.appendChild(element);
-    element.click();
-    document.body.removeChild(element);
-    showNotification(`Téléchargement de ${filename} prêt !`, "success");
+    setExportEnCours(true);
+    try {
+      const { blob, filename } = await apiService.exportDocument(
+        {
+          contenu: editText || currentDoc.content,
+          titre: `${currentDoc.title}_${currentDoc.company || 'Candidature'}`,
+          format
+        },
+        token
+      );
+      const url = URL.createObjectURL(blob);
+      const element = document.createElement("a");
+      element.href = url;
+      element.download = filename;
+      document.body.appendChild(element);
+      element.click();
+      document.body.removeChild(element);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showNotification(`Téléchargement de ${filename} prêt !`, "success");
+    } catch (error) {
+      showNotification(error.message || "L'export du document a échoué.", "warning");
+    } finally {
+      setExportEnCours(false);
+    }
   };
 
   return (
@@ -213,6 +231,7 @@ export default function DocumentsPage() {
                     </button>
                     <button 
                       onClick={() => downloadFile('pdf')}
+                      disabled={exportEnCours}
                       className="p-1.5 hover:text-[#142746] rounded-lg hover:bg-gray-100 transition"
                       title="Télécharger"
                     >
@@ -325,6 +344,7 @@ export default function DocumentsPage() {
           <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               onClick={() => downloadFile('pdf')}
+              disabled={exportEnCours}
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white hover:bg-gray-100 text-[#0E1E38] text-xs font-bold transition shadow-sm"
             >
               <Download className="w-4 h-4" />
@@ -333,6 +353,7 @@ export default function DocumentsPage() {
 
             <button
               onClick={() => downloadFile('docx')}
+              disabled={exportEnCours}
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-white/40 hover:bg-white/10 text-white text-xs font-bold transition"
             >
               <FileDown className="w-4 h-4" />

@@ -1,14 +1,12 @@
 # Image Python autonome
 FROM python:3.11-slim
 
-# Dossier de travail
 WORKDIR /app
 
-# Éviter les fichiers .pyc et activer les logs immédiats
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-# Dépendances système pour PostgreSQL (psycopg2) et navigateur Firefox/Camoufox
+# Dépendances système (PostgreSQL + Firefox/Camoufox)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
@@ -20,22 +18,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Installer les dépendances Python (PyTorch CPU + requirements) et pré-télécharger Camoufox
-COPY requirements.txt .
-
+# 1) PyTorch CPU (couche séparée, mise en cache)
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --upgrade pip \
     && pip install --retries 10 --timeout 120 torch --index-url https://download.pytorch.org/whl/cpu
 
+# 2) Dépendances Python (ne dépend que de requirements.txt)
+COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --retries 10 --timeout 120 -r requirements.txt \
-    && python -m camoufox fetch
+    pip install --retries 10 --timeout 120 -r requirements.txt
 
-# Copier le code source
+# 3) Navigateur Camoufox (~1,3 Go) : couche séparée avec reprises
+RUN for i in 1 2 3 4 5; do \
+      python -m camoufox fetch && exit 0; \
+      echo "Echec du téléchargement ($i/5), nouvelle tentative dans 15 s..."; \
+      sleep 15; \
+    done; exit 1
+
+# 4) Code source (change souvent, donc en dernier)
 COPY . .
 
-# Port FastAPI
 EXPOSE 8000
 
-# Démarrer le serveur
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

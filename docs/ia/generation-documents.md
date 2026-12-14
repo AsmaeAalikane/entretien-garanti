@@ -149,7 +149,7 @@ print(res_adapt.contenu.competences_reordonnees)
 - **E1 (Backend)** : intégrer `generer_lettre_motivation` et `adapter_mots_cles_cv` dans les futurs endpoints (`/documents` ou `/candidatures/{id}/documents`), en appelant `verifier_quota("lettres")` avant et `enregistrer_usage(..., "lettres")` uniquement après succès.
 - **E2 (Frontend)** : exploiter `texte_final` pour l'éditeur de `DocumentsPage.jsx`, et `faits_utilises` / `mots_cles_mis_en_avant` pour afficher la provenance vérifiée.
 - **E3 (Base de données — besoin à prévoir)** : la table `candidatures` actuelle ne stocke que `lettre_motivation` (`Text`). Pour persister l'adaptation du CV et la traçabilité anti-hallucination (`faits_utilises`, `mots_cles_mis_en_avant`, `avertissements`), E3 devra prévoir une table `documents` ou des colonnes JSONB dédiées.
-- **E5 (Exportateur PDF/Word)** : consomme `LettreMotivationGeneree` (ou `texte_final`) et `AdaptationCV.competences_reordonnees`.
+- **E5 (Exportateur PDF/Word)** : l'endpoint authentifié `POST /api/v1/documents/export` reçoit le texte édité et son format (`pdf` ou `docx`), puis renvoie un fichier téléchargeable. Le service `backend/app/services/exportateur_documents.py` produit un PDF avec ReportLab ou un document Word avec `python-docx` ; le contenu est limité à 50 000 caractères et le nom de fichier est normalisé. L'écran E2 transmet le texte affiché/édité à cet endpoint.
 - **E6 (Conformité anti-hallucination & e-mail)** : consomme `ResultatGenerationDocument` (`contenu`, `faits_utilises`, `mots_cles_mis_en_avant`, `corrections`, `avertissements`, `metadonnees_llm`) pour réaliser son audit indépendant avant envoi.
 
 ---

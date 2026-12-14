@@ -337,6 +337,49 @@ export const apiService = {
     return null;
   },
 
+  async exportDocument({ contenu, titre, format }, token) {
+    if (!token) {
+      throw new ApiError("Jeton d'authentification manquant.", 401, 'UNAUTHORIZED');
+    }
+
+    let res;
+    try {
+      res = await fetch(`${API_BASE_URL}/documents/export`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Accept': format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        },
+        body: JSON.stringify({ contenu, titre, format })
+      });
+    } catch (networkError) {
+      throw new ApiError(
+        "Impossible de contacter le serveur. Veuillez réessayer.",
+        0,
+        'NETWORK_ERROR',
+        networkError
+      );
+    }
+
+    if (!res.ok) {
+      const errorData = await parseResponseBody(res);
+      throw new ApiError(
+        formatFastApiError(errorData, "L'export du document a échoué."),
+        res.status,
+        res.status === 401 ? 'UNAUTHORIZED' : 'EXPORT_ERROR',
+        errorData
+      );
+    }
+
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="([^"]+)"/i);
+    return {
+      blob: await res.blob(),
+      filename: match ? match[1] : `candidature.${format}`
+    };
+  },
+
   async getApplicationsHistory() {
     // En attente de l'endpoint GET /api/v1/applications
     return [];
