@@ -103,6 +103,9 @@ export const AppProvider = ({ children }) => {
   const [chartData, setChartData] = useState(emptyData.chartData);
   const [applications, setApplications] = useState(emptyData.applications);
   const [offers, setOffers] = useState(emptyData.offers);
+  const [offersLoading, setOffersLoading] = useState(false);
+  const [offersError, setOffersError] = useState(null);
+  const [offersMessage, setOffersMessage] = useState(null);
   const [documents, setDocuments] = useState(emptyData.documents);
   const [extractedCv, setExtractedCv] = useState(emptyData.extractedCv);
   const [selectedOffer, setSelectedOffer] = useState(null);
@@ -324,6 +327,10 @@ export const AppProvider = ({ children }) => {
     setIsAuthenticated(false);
     setUserData(emptyData.user);
     setApplications([]);
+    setOffers([]);
+    setOffersError(null);
+    setOffersMessage(null);
+    setSelectedOffer(null);
     setDocuments([]);
     setExtractedCv(null);
     clearAuthFeedback();
@@ -337,6 +344,83 @@ export const AppProvider = ({ children }) => {
       "info"
     );
   };
+
+  // ── Offres recommandées & Matching IA (Section 3) ──────────────────────────
+  const fetchRecommendedOffers = async () => {
+    if (isDemoMode) {
+      setOffers(demoData.offers);
+      setOffersError(null);
+      setOffersMessage(null);
+      return demoData.offers;
+    }
+    if (!token) {
+      return [];
+    }
+
+    setOffersLoading(true);
+    setOffersError(null);
+    try {
+      const result = await apiService.getRecommendedOffers(token, { limit: 50, offset: 0 });
+      setOffers(result.items);
+      setOffersMessage(result.message);
+      setSelectedOffer(result.items.length > 0 ? result.items[0] : null);
+      return result.items;
+    } catch (err) {
+      if (err.status === 401) {
+        clearStoredAuth();
+        setToken(null);
+        setIsAuthenticated(false);
+        setCurrentPage('login');
+      } else {
+        setOffersError(err.message || "Impossible de charger les offres recommandées.");
+      }
+      setOffers([]);
+      return [];
+    } finally {
+      setOffersLoading(false);
+    }
+  };
+
+  const launchMatching = async () => {
+    if (isDemoMode) {
+      setOffers(demoData.offers);
+      showNotification("Mode démo : offres d'exemple actualisées.", "info");
+      return demoData.offers;
+    }
+    if (!token) {
+      showNotification("Veuillez vous connecter pour lancer le matching.", "warning");
+      return [];
+    }
+
+    setOffersLoading(true);
+    setOffersError(null);
+    setOffersMessage(null);
+    try {
+      const results = await apiService.launchMatching(token);
+      const items = await fetchRecommendedOffers();
+      const count = Array.isArray(results) ? results.length : items.length;
+      showNotification(
+        language === 'en'
+          ? `Matching completed (${count} offer(s) analyzed)!`
+          : `Matching IA terminé (${count} offre(s) analysée(s)) !`,
+        "success"
+      );
+      return items;
+    } catch (err) {
+      const msg = err.message || "Impossible de lancer le matching IA.";
+      setOffersError(msg);
+      showNotification(msg, "warning");
+      return [];
+    } finally {
+      setOffersLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentPage === 'offers' && isAuthenticated && !isDemoMode && token) {
+      fetchRecommendedOffers();
+    }
+  }, [currentPage, isAuthenticated, isDemoMode, token]);
 
   // ── Gestion du mode démo (académique) ──────────────────────────────────────
   const applyDataMode = (useDemo) => {
@@ -356,6 +440,8 @@ export const AppProvider = ({ children }) => {
     setChartData(source.chartData);
     setApplications(source.applications);
     setOffers(source.offers);
+    setOffersError(null);
+    setOffersMessage(null);
     setDocuments(source.documents);
     setExtractedCv(source.extractedCv);
     setSelectedOffer(source.offers && source.offers.length > 0 ? source.offers[0] : null);
@@ -476,6 +562,9 @@ export const AppProvider = ({ children }) => {
         chartData,
         applications,
         offers,
+        offersLoading,
+        offersError,
+        offersMessage,
         documents,
         extractedCv,
         selectedOffer,
@@ -498,6 +587,8 @@ export const AppProvider = ({ children }) => {
         updateDocumentContent,
         setSelectedOffer,
         setSelectedDocument,
+        fetchRecommendedOffers,
+        launchMatching,
         showNotification
       }}
     >

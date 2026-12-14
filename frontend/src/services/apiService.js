@@ -133,6 +133,130 @@ async function parseResponseBody(res) {
   }
 }
 
+/**
+ * Génère les initiales (1 à 2 lettres) à partir du nom d'une entreprise.
+ */
+function buildCompanyInitials(companyName) {
+  if (!companyName || typeof companyName !== 'string') return 'EG';
+  const words = companyName.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  return words[0].slice(0, 2).toUpperCase();
+}
+
+/**
+ * Convertit un élément OffreRecommandee renvoyé par GET /api/v1/matching/recommandations
+ * vers le format attendu par l'interface OffersPage.jsx.
+ */
+export function mapRecommendationToOffer(item) {
+  const score = Math.round(Number(item?.score_matching ?? 0));
+  const details = item?.details || {};
+  const communes = Array.isArray(details.competences_communes) ? details.competences_communes : [];
+  const manquantes = Array.isArray(details.competences_manquantes) ? details.competences_manquantes : [];
+  const souhaitees = Array.isArray(details.competences_souhaitees_communes)
+    ? details.competences_souhaitees_communes
+    : [];
+
+  const totalRequired = communes.length + manquantes.length;
+  const skillsProgress = totalRequired > 0
+    ? Math.round((communes.length / totalRequired) * 100)
+    : score;
+
+  const matchCategory = score >= 85
+    ? 'Excellent match'
+    : score >= 70
+    ? 'Bon match'
+    : 'Match modéré';
+
+  const badgeStyle = score >= 85
+    ? 'purple'
+    : score >= 70
+    ? 'navy'
+    : 'lightblue';
+
+  const positiveReason = communes.length > 0
+    ? `Compétences correspondantes détectées : ${communes.join(', ')}.`
+    : (item?.explication_score || 'Compatibilité calculée par proximité sémantique avec votre CV.');
+
+  const improvementArea = manquantes.length > 0
+    ? `Compétences demandées à renforcer : ${manquantes.join(', ')}.`
+    : 'Aucune compétence exigée manquante identifiée.';
+
+  return {
+    id: item.id_offre,
+    idMatching: item.id_matching,
+    title: item.titre,
+    company: item.entreprise,
+    companyInitials: buildCompanyInitials(item.entreprise),
+    city: item.ville || 'Non spécifiée',
+    contract: item.type_contrat || 'Non spécifié',
+    modeTravail: item.mode_travail || 'non_specifie',
+    dateLimite: item.date_limite || null,
+    url: item.url || null,
+    matchScore: score,
+    matchCategory,
+    badgeStyle,
+    dejaCandidat: Boolean(item.deja_candidat),
+    description: item.explication_score || 'Offre recommandée selon votre profil CV.',
+    skills: Array.from(new Set([...communes, ...souhaitees, ...manquantes])),
+    matchedSkills: communes,
+    missingSkills: manquantes,
+    bonusSkills: souhaitees,
+    cosinus: details.cosinus ?? null,
+    villeCorrespond: details.ville_correspond ?? null,
+    whyMatch: {
+      matchingSkillsCount: totalRequired > 0 ? `${communes.length} sur ${totalRequired}` : `${score}%`,
+      progress: skillsProgress,
+      positiveReason,
+      improvementArea
+    }
+  };
+}
+
+/**
+ * Exécute une requête authentifiée JSON vers l'API FastAPI et gère les erreurs courantes.
+ */
+async function requestWithAuth(path, token, { method = 'GET', defaultError = "Erreur lors de l'appel API." } = {}) {
+  if (!token) {
+    throw new ApiError("Jeton d'authentification manquant.", 401, 'UNAUTHORIZED');
+  }
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Accept': 'application/json'
+      }
+    });
+  } catch (networkError) {
+    throw new ApiError(
+      "Impossible de contacter le serveur. Veuillez réessayer.",
+      0,
+      'NETWORK_ERROR',
+      networkError
+    );
+  }
+
+  if (!res.ok) {
+    const errorData = await parseResponseBody(res);
+    let code = 'UNKNOWN_ERROR';
+    if (res.status === 401) code = 'UNAUTHORIZED';
+    else if (res.status === 403) code = 'FORBIDDEN';
+    else if (res.status === 404) code = 'NOT_FOUND';
+    else if (res.status === 422) code = 'VALIDATION_ERROR';
+    else if ([502, 503, 504].includes(res.status)) code = 'SERVER_UNAVAILABLE';
+    else if (res.status >= 500) code = 'SERVER_ERROR';
+
+    const formattedMessage = formatFastApiError(errorData, defaultError);
+    throw new ApiError(formattedMessage, res.status, code, errorData);
+  }
+
+  return await res.json();
+}
+
 export const apiService = {
   // ==========================================================================
   // 1. AUTHENTIFICATION RÉELLE (FastAPI / PostgreSQL)
@@ -317,19 +441,57 @@ export const apiService = {
   },
 
   // ==========================================================================
-  // 2. FONCTIONNALITÉS MÉTIER EN ATTENTE D'INTÉGRATION BACKEND
-  // (Ces méthodes utilisent pour l'instant un comportement local ou prévisionnel
-  // en attendant que les endpoints correspondants soient développés par l'équipe)
+  // 2. MATCHING & OFFRES RECOMMANDÉES (FastAPI / PostgreSQL - Section 3)
+  // ==========================================================================
+
+  /**
+   * Lance le calcul du matching IA pour l'utilisateur connecté.
+   * Endpoint: POST /api/v1/matching/lancer
+   *
+   * @param {string} token Jeton d'accès JWT
+   * @returns {Promise<Array>} Liste des ResultatMatching calculés
+   */
+  async launchMatching(token) {
+    return await requestWithAuth('/matching/lancer', token, {
+      method: 'POST',
+      defaultError: "Impossible de lancer le matching pour ce profil."
+    });
+  },
+
+  /**
+   * Récupère les offres recommandées persistées pour le profil connecté.
+   * Endpoint: GET /api/v1/matching/recommandations
+   *
+   * @param {string} token Jeton d'accès JWT
+   * @param {Object} options { limit, offset }
+   * @returns {Promise<{ total: number, limit: number, offset: number, items: Array, message: string|null }>}
+   */
+  async getRecommendedOffers(token, { limit = 50, offset = 0 } = {}) {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset)
+    });
+    const data = await requestWithAuth(`/matching/recommandations?${params.toString()}`, token, {
+      method: 'GET',
+      defaultError: "Impossible de charger les offres recommandées."
+    });
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    return {
+      total: Number(data?.total ?? rawItems.length),
+      limit: Number(data?.limit ?? limit),
+      offset: Number(data?.offset ?? offset),
+      items: rawItems.map(mapRecommendationToOffer),
+      message: data?.message || null
+    };
+  },
+
+  // ==========================================================================
+  // 3. FONCTIONNALITÉS MÉTIER EN ATTENTE D'INTÉGRATION BACKEND
   // ==========================================================================
 
   async extractCv(file) {
     // En attente de l'endpoint POST /api/v1/cv/upload
     return null;
-  },
-
-  async getRecommendedOffers(filters = {}) {
-    // En attente de l'endpoint GET /api/v1/offers/recommendations
-    return [];
   },
 
   async generateCoverLetter(candidateProfile, jobOffer) {
