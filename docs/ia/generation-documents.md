@@ -48,7 +48,7 @@ Les deux prompts contiennent une consigne anti-injection explicite traitant les 
   - `valide` (`bool`)
   - `avertissements` (`list[str]`)
   - `corrections` (`list[dict[str, str]]`, sans PII)
-  - `metadonnees_llm` (`MetadonneesLLM` : `fournisseur`, `modele`, `duree_s`, `tentatives_generation`, `tentatives_json`, `tentatives_correction_semantique`, `requetes_http_totales`, `tokens_prompt`, `tokens_generes`).
+  - `metadonnees_llm` (`MetadonneesLLM` : fournisseur, modèle, latence (`duree_ms` et `duree_s`), tentatives, requêtes HTTP, tokens, `cache_hits`, `cache_misses` et `cout_estime_usd`).
 
 ---
 
@@ -159,7 +159,7 @@ print(res_adapt.contenu.competences_reordonnees)
 ### En local (Windows PowerShell)
 ```powershell
 $env:PYTHONPATH = "backend"
-.\backend\.venv\Scripts\python.exe -m pytest backend\tests\test_controles_documents.py backend\tests\test_generation_documents.py -v
+.\backend\.venv\Scripts\python.exe -m pytest backend\tests\test_controles_documents.py backend\tests\test_generation_documents.py backend\tests\test_llm_optimization.py -v
 .\backend\.venv\Scripts\python.exe docs\ia\benchmark\verifier_v2.py
 ```
 

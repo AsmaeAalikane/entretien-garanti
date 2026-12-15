@@ -92,12 +92,16 @@ class MetadonneesLLM(BaseModel):
     fournisseur: str
     modele: str
     duree_s: Optional[float] = None
+    duree_ms: Optional[int] = None
     tentatives_generation: int = 1
     tentatives_json: int = 1
     tentatives_correction_semantique: int = 0
     requetes_http_totales: int = 0
     tokens_prompt: Optional[int] = None
     tokens_generes: Optional[int] = None
+    cache_hits: int = 0
+    cache_misses: int = 0
+    cout_estime_usd: Optional[float] = None
 
 
 class ResultatGenerationDocument(BaseModel):
