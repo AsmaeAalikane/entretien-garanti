@@ -22,7 +22,7 @@ class JournalActivite(Base):
     )
 
     id: Mapped[int] = mapped_column(
-        Integer, primary_key=True, autoincrement=True, index=True
+        Integer, primary_key=True, autoincrement=True
     )
     utilisateur_id: Mapped[str | None] = mapped_column(
         String(50),

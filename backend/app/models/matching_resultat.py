@@ -24,6 +24,7 @@ class MatchingResultat(Base):
             "id_profil",
             text("score_matching DESC"),
         ),
+        Index("ix_matching_resultats_id_offre", "id_offre"),
     )
 
     id_matching: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -5,9 +7,15 @@ from app.api import journal
 from app.database.init_db import init_db
 from app.routers import abonnement, auth, candidatures, documents, matching, offres
 
-init_db()
 
-app = FastAPI(title="Entretien Garanti API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialise le schéma via Alembic et le seed au démarrage du serveur."""
+    init_db()
+    yield
+
+
+app = FastAPI(title="Entretien Garanti API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
