@@ -1,28 +1,5 @@
-"""Configuration de la connexion PostgreSQL et des sessions."""
+"""Alias de compatibilité réexportant la connexion unique depuis ``session.py``."""
 
-import os
-from collections.abc import Generator
+from app.database.session import DATABASE_URL, SessionLocal, engine, get_db
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
-
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://postgres:postgres@db:5432/entretien_garanti",
-)
-
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(
-    bind=engine,
-    autocommit=False,
-    autoflush=False,
-)
-
-
-def get_db() -> Generator[Session, None, None]:
-    """Fournit une session à une requête puis la ferme."""
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+__all__ = ["DATABASE_URL", "SessionLocal", "engine", "get_db"]

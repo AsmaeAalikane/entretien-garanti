@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Date, DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Date, DateTime, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,6 +16,18 @@ class Offre(Base):
     __tablename__ = "offres"
     __table_args__ = (
         UniqueConstraint("source", "reference_externe", name="uq_offres_source_reference"),
+        Index(
+            "ix_offres_titre_trgm",
+            "titre",
+            postgresql_using="gin",
+            postgresql_ops={"titre": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_offres_entreprise_trgm",
+            "entreprise",
+            postgresql_using="gin",
+            postgresql_ops={"entreprise": "gin_trgm_ops"},
+        ),
     )
 
     id_offre: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

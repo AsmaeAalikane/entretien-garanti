@@ -30,7 +30,7 @@ class Utilisateur(Base):
     )
     nom: Mapped[str] = mapped_column(String(100), nullable=False)
     prenom: Mapped[str] = mapped_column(String(100), nullable=False)
-    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
     mot_de_passe_hache: Mapped[str] = mapped_column(Text, nullable=False)
     notifications_actives: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
