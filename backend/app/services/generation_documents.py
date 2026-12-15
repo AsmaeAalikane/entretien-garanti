@@ -245,16 +245,24 @@ def _construire_metadonnees(
     tokens_g = sum(r.tokens_generes for r in resultats if r.tokens_generes is not None)
     a_tokens_p = any(r.tokens_prompt is not None for r in resultats)
     a_tokens_g = any(r.tokens_generes is not None for r in resultats)
+    couts = [r.cout_estime_usd for r in resultats]
+    cout_total = round(sum(c for c in couts if c is not None), 8) if all(
+        c is not None for c in couts
+    ) else None
     return MetadonneesLLM(
         fournisseur=dernier.fournisseur,
         modele=dernier.modele,
         duree_s=round(sum(r.duree_s for r in resultats), 2),
-        tentatives_generation=len(resultats),
+        duree_ms=sum(r.duree_ms for r in resultats),
+        tentatives_generation=sum(r.cache_miss for r in resultats),
         tentatives_json=sum(r.tentatives for r in resultats),
         tentatives_correction_semantique=corrections_semantiques,
         requetes_http_totales=sum(r.requetes_http for r in resultats),
         tokens_prompt=tokens_p if a_tokens_p else None,
         tokens_generes=tokens_g if a_tokens_g else None,
+        cache_hits=sum(r.cache_hit for r in resultats),
+        cache_misses=sum(r.cache_miss for r in resultats),
+        cout_estime_usd=cout_total,
     )
 
 
@@ -286,10 +294,10 @@ def generer_lettre_motivation(
     instructions_base = charger_prompt("lettre_v1")
     variables = {
         "{{LANGUE_LETTRE}}": "français" if langue_norm == "fr" else "anglais",
-        "{{PROFIL_JSON}}": json.dumps(profil_masque, ensure_ascii=False),
-        "{{OFFRE_JSON}}": json.dumps(offre_masquee, ensure_ascii=False),
-        "{{COMPETENCES_COMMUNES}}": json.dumps(communes_masquees, ensure_ascii=False),
-        "{{COMPETENCES_MANQUANTES}}": json.dumps(manquantes_masquees, ensure_ascii=False),
+        "{{PROFIL_JSON}}": json.dumps(profil_masque, ensure_ascii=False, separators=(",", ":")),
+        "{{OFFRE_JSON}}": json.dumps(offre_masquee, ensure_ascii=False, separators=(",", ":")),
+        "{{COMPETENCES_COMMUNES}}": json.dumps(communes_masquees, ensure_ascii=False, separators=(",", ":")),
+        "{{COMPETENCES_MANQUANTES}}": json.dumps(manquantes_masquees, ensure_ascii=False, separators=(",", ":")),
     }
 
     resultats_llm: list[ResultatLLM] = []
@@ -313,6 +321,7 @@ def generer_lettre_motivation(
             pseudonymiser=False,
             variables=variables,
             temperature=temperature,
+            tache="document",
         )
         resultats_llm.append(res_llm)
         objet_restaure = LettreMotivationGeneree.model_validate(
@@ -375,10 +384,10 @@ def adapter_mots_cles_cv(
 
     instructions_base = charger_prompt("adaptation_cv_v1")
     variables = {
-        "{{PROFIL_JSON}}": json.dumps(profil_masque, ensure_ascii=False),
-        "{{OFFRE_JSON}}": json.dumps(offre_masquee, ensure_ascii=False),
-        "{{COMPETENCES_COMMUNES}}": json.dumps(communes_masquees, ensure_ascii=False),
-        "{{COMPETENCES_MANQUANTES}}": json.dumps(manquantes_masquees, ensure_ascii=False),
+        "{{PROFIL_JSON}}": json.dumps(profil_masque, ensure_ascii=False, separators=(",", ":")),
+        "{{OFFRE_JSON}}": json.dumps(offre_masquee, ensure_ascii=False, separators=(",", ":")),
+        "{{COMPETENCES_COMMUNES}}": json.dumps(communes_masquees, ensure_ascii=False, separators=(",", ":")),
+        "{{COMPETENCES_MANQUANTES}}": json.dumps(manquantes_masquees, ensure_ascii=False, separators=(",", ":")),
     }
 
     resultats_llm: list[ResultatLLM] = []
@@ -397,6 +406,7 @@ def adapter_mots_cles_cv(
             pseudonymiser=False,
             variables=variables,
             temperature=0.0,
+            tache="document",
         )
         resultats_llm.append(res_llm)
         objet_restaure = AdaptationCV.model_validate(

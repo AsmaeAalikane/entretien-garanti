@@ -35,14 +35,17 @@ Documentation : docs/ia/llm-client.md
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import os
 import re
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -77,8 +80,19 @@ DEFAUTS = {
     # (mesuré au benchmark), avec une marge pour un CV plus long.
     "LLM_NUM_CTX": "8192",
     "LLM_TIMEOUT_S": "600",
+    "LLM_MAX_OUTPUT_TOKENS": "2048",
+    "LLM_CACHE_ENABLED": "true",
+    "LLM_CACHE_TTL_S": "3600",
+    "LLM_CACHE_MAX_SIZE": "256",
+    "LLM_MAX_CONCURRENCY": "2",
     "GEMINI_MODELE": "gemini-3.5-flash-lite",
     "APP_ENV": "prod",
+}
+
+MODELES_PAR_TACHE = {
+    "extraction_cv": ("LLM_MODELE_EXTRACTION_CV", "GEMINI_MODELE_EXTRACTION_CV"),
+    "offre": ("LLM_MODELE_OFFRE", "GEMINI_MODELE_OFFRE"),
+    "document": ("LLM_MODELE_DOCUMENT", "GEMINI_MODELE_DOCUMENT"),
 }
 
 URL_GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/{modele}:generateContent"
@@ -147,6 +161,10 @@ class ResultatLLM:
     # Corrections des contrôles côté code (champ et nature, jamais de valeur du CV).
     corrections: list[dict] = field(default_factory=list)
     requetes_http: int = 0
+    cache_hit: bool = False
+    cache_miss: bool = True
+    cout_estime_usd: Optional[float] = None
+    duree_ms: int = 0
 
 
 @dataclass
@@ -157,6 +175,14 @@ class _Reponse:
     tokens_prompt: Optional[int] = None
     tokens_generes: Optional[int] = None
     requetes_http: int = 1
+
+
+# Cache exact, borné et éphémère au processus. La clé est un hash des entrées
+# originales et de la configuration ; aucun texte de CV n'est conservé comme clé.
+_cache_llm: OrderedDict[str, tuple[float, ResultatLLM]] = OrderedDict()
+_cache_llm_lock = threading.Lock()
+_limiteurs_concurrence: dict[int, threading.BoundedSemaphore] = {}
+_limiteurs_concurrence_lock = threading.Lock()
 
 
 # --------------------------------------------------------------------------
@@ -178,6 +204,162 @@ def _env_nombre(nom: str, type_: type) -> Any:
         raise ErreurConfiguration(
             f"La variable {nom} doit être un nombre (valeur actuelle invalide)."
         ) from None
+
+
+def _env_booleen(nom: str) -> bool:
+    valeur = _env(nom).lower()
+    if valeur in ("1", "true", "yes", "on"):
+        return True
+    if valeur in ("0", "false", "no", "off"):
+        return False
+    raise ErreurConfiguration(f"La variable {nom} doit être un booléen.")
+
+
+def _modele_pour_tache(fournisseur: str, tache: str) -> str:
+    """Choisit un modèle propre à la tâche, ou conserve le modèle historique."""
+    if tache not in MODELES_PAR_TACHE:
+        raise ErreurConfiguration(
+            f"Tâche LLM inconnue : '{tache}'. Valeurs possibles : "
+            f"{', '.join(MODELES_PAR_TACHE)}."
+        )
+    env_tache = MODELES_PAR_TACHE[tache][1 if fournisseur == "gemini" else 0]
+    env_defaut = "GEMINI_MODELE" if fournisseur == "gemini" else "LLM_MODELE"
+    return _env(env_tache) or _env(env_defaut)
+
+
+def _limiteur_concurrence() -> threading.BoundedSemaphore:
+    maximum = _env_nombre("LLM_MAX_CONCURRENCY", int)
+    if maximum < 1:
+        raise ErreurConfiguration("La variable LLM_MAX_CONCURRENCY doit être supérieure à zéro.")
+    with _limiteurs_concurrence_lock:
+        return _limiteurs_concurrence.setdefault(maximum, threading.BoundedSemaphore(maximum))
+
+
+def vider_cache_llm() -> None:
+    """Vide le cache LLM en mémoire (utile lors d'une mise à jour de prompt)."""
+    with _cache_llm_lock:
+        _cache_llm.clear()
+
+
+def _cache_active() -> bool:
+    return _env_booleen("LLM_CACHE_ENABLED")
+
+
+def _cle_cache_llm(
+    *,
+    fournisseur: str,
+    modele: str,
+    tache: str,
+    instructions: str,
+    texte: str,
+    schema: dict,
+    variables: Optional[Mapping[str, str]],
+    temperature: float,
+    max_output_tokens: int,
+    controles: bool,
+    pseudonymiser: bool,
+    noms_connus: tuple[str, ...],
+) -> str:
+    empreinte = {
+        "fournisseur": fournisseur,
+        "modele": modele,
+        "tache": tache,
+        "instructions": instructions,
+        "texte": texte,
+        "schema": schema,
+        "variables": dict(variables or {}),
+        "temperature": temperature,
+        "max_output_tokens": max_output_tokens,
+        "controles": controles,
+        "pseudonymiser": pseudonymiser,
+        "noms_connus": noms_connus,
+    }
+    serialise = json.dumps(empreinte, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(serialise.encode("utf-8")).hexdigest()
+
+
+def _cache_lire(cle: str) -> Optional[ResultatLLM]:
+    if not _cache_active():
+        return None
+    ttl_s = _env_nombre("LLM_CACHE_TTL_S", float)
+    if ttl_s <= 0:
+        return None
+    taille_max = _env_nombre("LLM_CACHE_MAX_SIZE", int)
+    if taille_max <= 0:
+        raise ErreurConfiguration("La variable LLM_CACHE_MAX_SIZE doit être supérieure à zéro.")
+    maintenant = time.monotonic()
+    with _cache_llm_lock:
+        entree = _cache_llm.get(cle)
+        if entree is None:
+            return None
+        expire, resultat = entree
+        if expire <= maintenant:
+            del _cache_llm[cle]
+            journal.info("LLM cache: expiration")
+            return None
+        _cache_llm.move_to_end(cle)
+        return copy.deepcopy(resultat)
+
+
+def _cache_ecrire(cle: str, resultat: ResultatLLM) -> None:
+    if not _cache_active():
+        return
+    ttl_s = _env_nombre("LLM_CACHE_TTL_S", float)
+    taille_max = _env_nombre("LLM_CACHE_MAX_SIZE", int)
+    if ttl_s <= 0:
+        return
+    if taille_max <= 0:
+        raise ErreurConfiguration("La variable LLM_CACHE_MAX_SIZE doit être supérieure à zéro.")
+    expire = time.monotonic() + ttl_s
+    with _cache_llm_lock:
+        _cache_llm[cle] = (expire, copy.deepcopy(resultat))
+        _cache_llm.move_to_end(cle)
+        while len(_cache_llm) > taille_max:
+            _cache_llm.popitem(last=False)
+
+
+def _cout_estime_usd(
+    fournisseur: str,
+    tokens_prompt: Optional[int],
+    tokens_generes: Optional[int],
+) -> Optional[float]:
+    """Estime le coût API si les tarifs sont configurés ; Ollama/test ne sont pas facturés."""
+    if fournisseur in ("ollama", "test"):
+        return 0.0
+    if tokens_prompt is None or tokens_generes is None:
+        return None
+    entree = os.environ.get("LLM_COST_INPUT_USD_PER_1M", "").strip()
+    sortie = os.environ.get("LLM_COST_OUTPUT_USD_PER_1M", "").strip()
+    if not entree or not sortie:
+        return None
+    try:
+        taux_entree, taux_sortie = float(entree), float(sortie)
+    except ValueError:
+        raise ErreurConfiguration(
+            "LLM_COST_INPUT_USD_PER_1M et LLM_COST_OUTPUT_USD_PER_1M doivent être numériques."
+        ) from None
+    if taux_entree < 0 or taux_sortie < 0:
+        raise ErreurConfiguration("Les tarifs LLM configurés ne peuvent pas être négatifs.")
+    return round(
+        (tokens_prompt * taux_entree + tokens_generes * taux_sortie) / 1_000_000,
+        8,
+    )
+
+
+def _valider_tarifs_cout(fournisseur: str) -> None:
+    """Valide les tarifs renseignés avant de lancer un appel facturable."""
+    if fournisseur != "gemini":
+        return
+    for nom in ("LLM_COST_INPUT_USD_PER_1M", "LLM_COST_OUTPUT_USD_PER_1M"):
+        valeur = os.environ.get(nom, "").strip()
+        if not valeur:
+            continue
+        try:
+            taux = float(valeur)
+        except ValueError:
+            raise ErreurConfiguration(f"La variable {nom} doit être numérique.") from None
+        if taux < 0:
+            raise ErreurConfiguration(f"La variable {nom} ne peut pas être négative.")
 
 
 def fournisseur_actif() -> str:
@@ -327,6 +509,7 @@ def _appel_ollama(
         "options": {
             "temperature": temperature,
             "num_ctx": _env_nombre("LLM_NUM_CTX", int),
+            "num_predict": _env_nombre("LLM_MAX_OUTPUT_TOKENS", int),
         },
         "keep_alive": "10m",
     }
@@ -440,6 +623,7 @@ def _appel_gemini(
         "contents": contenus,
         "generationConfig": {
             "temperature": temperature,
+            "maxOutputTokens": _env_nombre("LLM_MAX_OUTPUT_TOKENS", int),
             "responseFormat": {
                 "text": {"mimeType": "APPLICATION_JSON", "schema": schema_pour_gemini(schema)}
             },
@@ -507,7 +691,8 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
                  nom_prompt: str = "cv_extraction_v2", controles: bool = True,
                  pseudonymiser: bool = True, noms_connus: Iterable[str] = (),
                  variables: Optional[Mapping[str, str]] = None,
-                 temperature: Optional[float] = None) -> ResultatLLM:
+                 temperature: Optional[float] = None,
+                 tache: str = "extraction_cv") -> ResultatLLM:
     """Envoie instructions + texte au fournisseur actif et renvoie un objet validé.
 
     - ``instructions`` : le prompt ; si ``None``, il est lu dans ``prompts/<nom_prompt>.txt`` ;
@@ -521,6 +706,8 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
     - ``pseudonymiser`` (défaut vrai) : le texte est masqué avant l'envoi et la réponse
       restaurée avant les contrôles, qui lisent le texte d'origine ; ``noms_connus`` :
       noms à masquer en plus du nom détecté (ex. nom du compte).
+    - ``tache`` : route de modèle facultative (extraction_cv, offre ou document) ;
+      sans modèle dédié, le modèle historique ``LLM_MODELE`` / ``GEMINI_MODELE`` est utilisé.
 
     Si la réponse est invalide, une seule nouvelle tentative est faite avec
     l'erreur de validation ; ensuite ``ErreurSortieInvalide``.
@@ -528,26 +715,72 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
     fournisseur = fournisseur_actif()
     _annoncer_mode(fournisseur)
     debut = time.perf_counter()
+    if tache not in MODELES_PAR_TACHE:
+        raise ErreurConfiguration(
+            f"Tâche LLM inconnue : '{tache}'. Valeurs possibles : "
+            f"{', '.join(MODELES_PAR_TACHE)}."
+        )
+    noms_connus = tuple(noms_connus)
     if instructions is None:
         instructions = charger_prompt(nom_prompt)
 
+    if fournisseur == "gemini":
+        _verifier_garde_fou_gemini()
+        modele, appel = _modele_pour_tache(fournisseur, tache), _appel_gemini
+    elif fournisseur == "test":
+        modele, appel = "fixture", None
+    else:
+        modele, appel = _modele_pour_tache(fournisseur, tache), _appel_ollama
+
+    temp_effective = float(temperature) if temperature is not None else _env_nombre("LLM_TEMPERATURE", float)
+    max_output_tokens = _env_nombre("LLM_MAX_OUTPUT_TOKENS", int)
+    if max_output_tokens < 1:
+        raise ErreurConfiguration("La variable LLM_MAX_OUTPUT_TOKENS doit être supérieure à zéro.")
+    schema = modele_pydantic.model_json_schema()
+    # schema_version est rempli par le code, jamais par le modèle (règle 10).
+    schema.get("properties", {}).pop("schema_version", None)
+    cle_cache = _cle_cache_llm(
+        fournisseur=fournisseur,
+        modele=modele,
+        tache=tache,
+        instructions=instructions,
+        texte=texte,
+        schema=schema,
+        variables=variables,
+        temperature=temp_effective,
+        max_output_tokens=max_output_tokens,
+        controles=controles,
+        pseudonymiser=pseudonymiser,
+        noms_connus=noms_connus,
+    )
+    resultat_cache = _cache_lire(cle_cache)
+    if resultat_cache is not None:
+        duree_cache_s = time.perf_counter() - debut
+        resultat_cache.duree_s = round(duree_cache_s, 2)
+        resultat_cache.duree_ms = round(duree_cache_s * 1000)
+        resultat_cache.tentatives = 0
+        resultat_cache.tokens_prompt = None
+        resultat_cache.tokens_generes = None
+        resultat_cache.requetes_http = 0
+        resultat_cache.cache_hit = True
+        resultat_cache.cache_miss = False
+        resultat_cache.cout_estime_usd = 0.0
+        journal.info(
+            "LLM %s/%s : cache=HIT, latence_ms=%s, tentatives=0, coût_estimé_usd=0",
+            fournisseur, modele, resultat_cache.duree_ms,
+        )
+        return resultat_cache
+
+    _valider_tarifs_cout(fournisseur)
     if fournisseur == "test":
         rep = _reponse_test(modele_pydantic)
         rep.requetes_http = 0
         objet = modele_pydantic.model_validate_json(rep.texte)
-        return _terminer(objet, fournisseur, "fixture", debut, 1, rep)
-
-    if fournisseur == "gemini":
-        _verifier_garde_fou_gemini()
-        modele, appel = _env("GEMINI_MODELE"), _appel_gemini
-    else:
-        modele, appel = _env("LLM_MODELE"), _appel_ollama
+        resultat = _terminer(objet, fournisseur, modele, debut, 1, rep)
+        _cache_ecrire(cle_cache, resultat)
+        return resultat
 
     delai_s = _env_nombre("LLM_TIMEOUT_S", float)
-    temp_effective = float(temperature) if temperature is not None else _env_nombre("LLM_TEMPERATURE", float)
-    schema = modele_pydantic.model_json_schema()
-    # schema_version est rempli par le code, jamais par le modèle (règle 10).
-    schema.get("properties", {}).pop("schema_version", None)
     texte_envoye, table = texte, {}
     if pseudonymiser:
         from app.services.pseudonymisation import masquer
@@ -557,7 +790,16 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
 
     tokens_prompt, tokens_generes, requetes_http_totales = 0, 0, 0
     for tentative in (1, 2):
-        rep = appel(messages, schema, modele, delai_s, temp_effective)
+        limiteur = _limiteur_concurrence()
+        if not limiteur.acquire(timeout=delai_s):
+            raise ErreurDelai(
+                f"Appel LLM non démarré dans le délai de {delai_s:.0f} s "
+                "(limite de concurrence atteinte)."
+            )
+        try:
+            rep = appel(messages, schema, modele, delai_s, temp_effective)
+        finally:
+            limiteur.release()
         tokens_prompt += rep.tokens_prompt or 0
         tokens_generes += rep.tokens_generes or 0
         requetes_http_totales += rep.requetes_http
@@ -594,7 +836,9 @@ def generer_json(instructions: Optional[str], texte: str, modele_pydantic: Type[
         corrections: list[dict] = []
         if controles:
             objet, corrections = _appliquer_controles(objet, texte)
-        return _terminer(objet, fournisseur, modele, debut, tentative, rep_totale, corrections)
+        resultat = _terminer(objet, fournisseur, modele, debut, tentative, rep_totale, corrections)
+        _cache_ecrire(cle_cache, resultat)
+        return resultat
     # La boucle renvoie un résultat ou lève une erreur : aucune autre sortie possible.
 
 
@@ -613,12 +857,17 @@ def _terminer(objet: BaseModel, fournisseur: str, modele: str, debut: float,
     """Construit le résultat et écrit un journal sans aucune donnée personnelle."""
     corrections = corrections or []
     duree = time.perf_counter() - debut
+    duree_ms = round(duree * 1000)
+    cout = _cout_estime_usd(fournisseur, rep.tokens_prompt, rep.tokens_generes)
     journal.info(
-        "LLM %s/%s : %.1f s, %s tentative(s), tokens prompt=%s, générés=%s, corrections=%s",
-        fournisseur, modele, duree, tentatives, rep.tokens_prompt, rep.tokens_generes, len(corrections),
+        "LLM %s/%s : latence_ms=%s, tentatives=%s, tokens_prompt=%s, tokens_completion=%s, "
+        "coût_estimé_usd=%s, cache=MISS, corrections=%s",
+        fournisseur, modele, duree_ms, tentatives, rep.tokens_prompt, rep.tokens_generes,
+        cout if cout is not None else "indisponible", len(corrections),
     )
     return ResultatLLM(
-        objet=objet, fournisseur=fournisseur, modele=modele, duree_s=round(duree, 2),
+        objet=objet, fournisseur=fournisseur, modele=modele, duree_s=round(duree, 2), duree_ms=duree_ms,
         tentatives=tentatives, tokens_prompt=rep.tokens_prompt, tokens_generes=rep.tokens_generes,
         corrections=corrections, requetes_http=rep.requetes_http,
+        cout_estime_usd=cout,
     )

@@ -21,6 +21,14 @@ from app.services import generation_documents, llm_client
 from app.services.controles_documents import ErreurHallucinationDocument
 from app.services.llm_client import ErreurSortieInvalide, ResultatLLM
 
+
+@pytest.fixture(autouse=True)
+def vider_cache_llm_entre_tests():
+    llm_client.vider_cache_llm()
+    yield
+    llm_client.vider_cache_llm()
+
+
 FIXTURE_PROFIL = (
     Path(__file__).resolve().parents[1]
     / "app"

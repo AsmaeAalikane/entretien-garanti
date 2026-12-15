@@ -992,7 +992,8 @@ class AgentCollecte:
                     instructions=prompt_instructions,
                     texte=texte_entree,
                     modele_pydantic=ExtractionOffreLLM,
-                    controles=False
+                    controles=False,
+                    tache="offre",
                 )
                 if resultat and resultat.objet:
                     obj = resultat.objet
