@@ -9,6 +9,39 @@ if (typeof document !== 'undefined') {
 
 const AppContext = createContext();
 
+/**
+ * Convertit le profil CV renvoyé par POST /cv/upload vers le format affiché par UploadCvPage.
+ */
+export function profilVersCvExtrait(profil) {
+  const p = profil || {};
+  const identite = p.identite || {};
+  const lieu = [identite.ville, identite.pays].filter(Boolean).join(', ');
+  const periode = (x) => [x.date_debut, x.en_cours ? 'en cours' : x.date_fin].filter(Boolean).join(' – ');
+  const ligne = (parties, x) => {
+    const texte = parties.filter(Boolean).join(' — ');
+    const dates = periode(x);
+    return dates ? `${texte} (${dates})` : texte;
+  };
+  const competences = p.competences || {};
+  return {
+    personal: [identite.nom_complet, lieu].filter(Boolean).join(' · '),
+    experiences: (p.experiences || []).map((x) => ligne([x.poste, x.entreprise], x)).join('\n'),
+    education: (p.formations || []).map((x) => ligne([x.diplome, x.etablissement], x)).join('\n'),
+    skills: Array.from(new Set([...(competences.techniques || []), ...(competences.outils || [])])),
+    languages: (p.langues || [])
+      .map((l) => (l.niveau ? `${l.langue} (${l.niveau})` : l.langue))
+      .filter(Boolean)
+      .join(', ')
+  };
+}
+
+/**
+ * Message lisible d'une erreur API, y compris les refus de quota (detail.message).
+ */
+function messageErreur(err, defaut) {
+  return err?.data?.detail?.message || err?.message || defaut;
+}
+
 // Clés de persistance locale
 const TOKEN_KEY = 'eg_access_token';
 const STORAGE_TYPE_KEY = 'eg_storage_type'; // 'local' | 'session'
@@ -165,7 +198,7 @@ export const AppProvider = ({ children }) => {
             setToken(null);
             setIsAuthenticated(false);
             setUserData(emptyData.user);
-            const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents'];
+            const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents', 'suivi'];
             if (authPages.includes(currentPage)) {
               setCurrentPage('login');
               showNotification(
@@ -181,7 +214,7 @@ export const AppProvider = ({ children }) => {
           // Ne pas détruire le jeton stocké mais refuser l'accès aux données privées
           if (isMounted) {
             setIsAuthenticated(false);
-            const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents'];
+            const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents', 'suivi'];
             if (authPages.includes(currentPage)) {
               setCurrentPage('login');
               showNotification(
@@ -218,7 +251,7 @@ export const AppProvider = ({ children }) => {
       const confirmation = unsavedGuardRef.current(page);
       if (confirmation && !window.confirm(confirmation)) return;
     }
-    const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents'];
+    const authPages = ['dashboard', 'profile', 'upload_cv', 'offers', 'history', 'documents', 'suivi'];
     if (authPages.includes(page) && !isAuthenticated) {
       setCurrentPage('login');
       showNotification(
@@ -511,6 +544,40 @@ export const AppProvider = ({ children }) => {
     );
   };
 
+  /**
+   * Import réel du CV (hors mode démo) : analyse côté serveur puis affichage pour validation.
+   * Renvoie vrai si l'analyse a réussi.
+   */
+  const uploadCv = async (file) => {
+    if (isDemoMode) {
+      uploadCvSimulate(file?.name);
+      return true;
+    }
+    if (!token) {
+      showNotification("Veuillez vous connecter pour importer votre CV.", "warning");
+      return false;
+    }
+    try {
+      const resultat = await apiService.extractCv(file, token);
+      setExtractedCv(profilVersCvExtrait(resultat?.profil));
+      showNotification(
+        language === 'en' ? "Resume analyzed and saved!" : "CV analysé et enregistré !",
+        "success"
+      );
+      return true;
+    } catch (err) {
+      if (err.status === 401) {
+        clearStoredAuth();
+        setToken(null);
+        setIsAuthenticated(false);
+        setCurrentPage('login');
+        return false;
+      }
+      showNotification(messageErreur(err, "Impossible d'analyser ce CV."), "warning");
+      return false;
+    }
+  };
+
   const confirmAndSaveExtractedCv = () => {
     if (extractedCv) {
       setUserData(prev => ({
@@ -519,6 +586,10 @@ export const AppProvider = ({ children }) => {
         completionPercentage: 80
       }));
     }
+    if (!isDemoMode && token) {
+      // Le profil vient de changer : les scores sont recalculés en arrière-plan.
+      launchMatching();
+    }
     showNotification(
       language === 'en' ? "Extracted data confirmed and profile updated!" : "Données confirmées et profil mis à jour !",
       "success"
@@ -526,7 +597,42 @@ export const AppProvider = ({ children }) => {
     setCurrentPage('profile');
   };
 
-  const prepareApplication = (offer) => {
+  const prepareApplication = async (offer) => {
+    if (!isDemoMode) {
+      if (!token) {
+        showNotification("Veuillez vous connecter pour préparer une candidature.", "warning");
+        return;
+      }
+      showNotification(
+        language === 'en' ? "Writing your cover letter…" : "Rédaction de la lettre de motivation…",
+        "info"
+      );
+      try {
+        const lettre = await apiService.generateCoverLetter(token, offer.id, language === 'en' ? 'en' : 'fr');
+        await apiService.createApplication(token, {
+          idMatching: offer.idMatching,
+          idOffre: offer.id,
+          lettre: lettre.texte
+        });
+        setOffers(prev => prev.map(o => (o.id === offer.id ? { ...o, dejaCandidat: true } : o)));
+        showNotification(
+          language === 'en' ? `Application prepared for ${offer.title}!` : `Dossier préparé pour l'offre ${offer.title} !`,
+          "success"
+        );
+        setCurrentPage('documents');
+      } catch (err) {
+        if (err.status === 401) {
+          clearStoredAuth();
+          setToken(null);
+          setIsAuthenticated(false);
+          setCurrentPage('login');
+          return;
+        }
+        showNotification(messageErreur(err, "Impossible de préparer cette candidature."), "warning");
+      }
+      return;
+    }
+
     const newDoc = {
       id: Date.now(),
       title: "Lettre de motivation",
@@ -598,6 +704,7 @@ export const AppProvider = ({ children }) => {
         toggleDemoMode,
         updateProfile,
         uploadCvSimulate,
+        uploadCv,
         confirmAndSaveExtractedCv,
         prepareApplication,
         updateDocumentContent,

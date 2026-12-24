@@ -15,7 +15,7 @@ import {
 export default function UploadCvPage() {
   const { 
     extractedCv, 
-    uploadCvSimulate, 
+    uploadCv, 
     confirmAndSaveExtractedCv, 
     navigateTo,
     userData
@@ -47,25 +47,25 @@ export default function UploadCvPage() {
     }
   }, [extractedCv]);
 
-  const handleFileChange = (e) => {
+  const handleFileChange = async (e) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      e.target.value = '';
       setFileName(file.name);
       setIsUploading(true);
       setUploadProgress(20);
 
-      // Smooth simulated progress
+      // Progression indicative pendant l'analyse côté serveur
       const interval = setInterval(() => {
-        setUploadProgress((prev) => {
-          if (prev >= 100) {
-            clearInterval(interval);
-            setIsUploading(false);
-            uploadCvSimulate(file.name);
-            return 100;
-          }
-          return prev + 25;
-        });
-      }, 400);
+        setUploadProgress((prev) => (prev >= 90 ? 90 : prev + 10));
+      }, 600);
+      try {
+        await uploadCv(file);
+      } finally {
+        clearInterval(interval);
+        setUploadProgress(100);
+        setIsUploading(false);
+      }
     }
   };
 

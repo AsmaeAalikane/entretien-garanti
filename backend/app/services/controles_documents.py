@@ -122,6 +122,10 @@ _GROUPES_ALIAS_SURS: tuple[frozenset[str], ...] = (
     frozenset({"c#", "csharp"}),
     frozenset({".net", "dotnet"}),
     frozenset({"power bi", "powerbi"}),
+    frozenset({"spark", "apache spark"}),
+    frozenset({"airflow", "apache airflow"}),
+    frozenset({"kafka", "apache kafka"}),
+    frozenset({"hadoop", "apache hadoop"}),
 )
 
 # Référentiel de compétences techniques courantes pour détecter des inventions hors offre.
@@ -907,7 +911,12 @@ def valider_lettre_motivation(
         ):
             competences_interdites.append(comp_ref)
 
-    clauses = re.split(r"[,;.!?\n]+|\b(?:et|mais|and|but)\b", texte_lettre, flags=re.IGNORECASE)
+    # Citer l'intitulé du poste n'affirme aucune compétence : il est retiré avant la recherche.
+    titre_poste = (offre_norm.get("titre_poste") or "").strip()
+    texte_sans_titre = texte_lettre
+    if titre_poste:
+        texte_sans_titre = re.sub(re.escape(titre_poste), " ", texte_lettre, flags=re.IGNORECASE)
+    clauses = re.split(r"[,;.!?\n]+|\b(?:et|mais|and|but)\b", texte_sans_titre, flags=re.IGNORECASE)
     for clause in clauses:
         clause_norm = normaliser(clause)
         if not clause_norm.strip():

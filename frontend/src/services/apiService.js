@@ -217,7 +217,7 @@ export function mapRecommendationToOffer(item) {
 /**
  * Exécute une requête authentifiée JSON vers l'API FastAPI et gère les erreurs courantes.
  */
-async function requestWithAuth(path, token, { method = 'GET', defaultError = "Erreur lors de l'appel API." } = {}) {
+async function requestWithAuth(path, token, { method = 'GET', body = null, defaultError = "Erreur lors de l'appel API." } = {}) {
   if (!token) {
     throw new ApiError("Jeton d'authentification manquant.", 401, 'UNAUTHORIZED');
   }
@@ -228,8 +228,10 @@ async function requestWithAuth(path, token, { method = 'GET', defaultError = "Er
       method,
       headers: {
         'Authorization': `Bearer ${token}`,
-        'Accept': 'application/json'
-      }
+        'Accept': 'application/json',
+        ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {})
+      },
+      ...(body ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {})
     });
   } catch (networkError) {
     throw new ApiError(
@@ -486,17 +488,45 @@ export const apiService = {
   },
 
   // ==========================================================================
-  // 3. FONCTIONNALITÉS MÉTIER EN ATTENTE D'INTÉGRATION BACKEND
+  // 3. CV, LETTRES ET CANDIDATURES
   // ==========================================================================
 
-  async extractCv(file) {
-    // En attente de l'endpoint POST /api/v1/cv/upload
-    return null;
+  /**
+   * Envoie un CV (PDF ou DOCX) et renvoie le profil analysé et enregistré.
+   * Endpoint: POST /api/v1/cv/upload (multipart, champ "fichier")
+   */
+  async extractCv(file, token) {
+    const formData = new FormData();
+    formData.append('fichier', file);
+    return await requestWithAuth('/cv/upload', token, {
+      method: 'POST',
+      body: formData,
+      defaultError: "Impossible d'analyser ce CV."
+    });
   },
 
-  async generateCoverLetter(candidateProfile, jobOffer) {
-    // En attente de l'endpoint POST /api/v1/documents/generate
-    return null;
+  /**
+   * Rédige la lettre de motivation d'une offre (compte une lettre du quota).
+   * Endpoint: POST /api/v1/documents/generate
+   */
+  async generateCoverLetter(token, idOffre, langue = 'fr') {
+    return await requestWithAuth('/documents/generate', token, {
+      method: 'POST',
+      body: { id_offre: idOffre, langue },
+      defaultError: "Impossible de générer la lettre de motivation."
+    });
+  },
+
+  /**
+   * Enregistre une candidature avec sa lettre.
+   * Endpoint: POST /api/v1/candidatures
+   */
+  async createApplication(token, { idMatching = null, idOffre = null, lettre = null }) {
+    return await requestWithAuth('/candidatures', token, {
+      method: 'POST',
+      body: { id_matching: idMatching, id_offre: idMatching ? null : idOffre, lettre_motivation: lettre },
+      defaultError: "Impossible d'enregistrer la candidature."
+    });
   },
 
   async exportDocument({ contenu, titre, format }, token) {
@@ -542,8 +572,15 @@ export const apiService = {
     };
   },
 
-  async getApplicationsHistory() {
-    // En attente de l'endpoint GET /api/v1/applications
-    return [];
+  /**
+   * Liste les candidatures de l'utilisateur connecté.
+   * Endpoint: GET /api/v1/candidatures
+   */
+  async getApplicationsHistory(token, { limit = 100, offset = 0 } = {}) {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    const data = await requestWithAuth(`/candidatures?${params.toString()}`, token, {
+      defaultError: "Impossible de charger les candidatures."
+    });
+    return Array.isArray(data?.items) ? data.items : [];
   }
 };
